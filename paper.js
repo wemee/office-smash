@@ -220,6 +220,7 @@ function able(p, m) {                                         // 站在這裡丟
   return p.state === 'toil' && p.goal.act === 'aim' && d < TUNE.lose && (d > TUNE.loose || m.close) && shown(p.x, p.z) && people.sightline(eye.set(p.x, 1.4, p.z), body.set(me.x, under + 1.4, me.z), solid);
 }
 function think(p, m, dt) {
+  if (p.windup && p.state !== 'toil') p.windup = 0;           // 舉手舉到一半被撞開：不清掉會一直卡在下面那個 return
   const ok = !p.rag && able(p, m);
   if (dt) { m.vx += ((p.x - m.x) / dt - m.vx) * 0.2; m.vz += ((p.z - m.z) / dt - m.vz) * 0.2; m.x = p.x; m.z = p.z; }
   if (ok) { m.out = m.bad = 0; m.moved = false; } else { m.out += dt; m.bad += dt; }
