@@ -90,23 +90,23 @@
   .phone #hint .main small { margin-right: 0; font-size: 12px; }
   .phone #shout { font-size: 56px !important; }                /* chaos.js 的字寫在 style 裡，要 !important 才蓋得過 */
   .phone #finale { top: calc(var(--t) + 14px) !important; padding: 8px 18px !important; font-size: 16px !important; }
-  .playing #stick.on { position: absolute; left: 0; top: 0; display: block; pointer-events: none; z-index: 1; }
-  #stick i { position: absolute; box-sizing: border-box; border-radius: 50%; }
+  #stick.on { position: absolute; left: 0; top: 0; display: block; pointer-events: none; z-index: 1; }
+  #stick i { position: absolute; border-radius: 50%; }
   #stick .ring { border: 2px solid rgba(255,255,255,.75); background: rgba(28,32,38,.2); box-shadow: 0 0 0 1px rgba(28,32,38,.35); }
-  #stick .knob { left: -23px; top: -23px; width: 46px; height: 46px; background: rgba(255,255,255,.85); box-shadow: 0 1px 6px rgba(0,0,0,.4); }
+  #stick .knob { inset: -23px; background: rgba(255,255,255,.85); box-shadow: 0 1px 6px rgba(0,0,0,.4); }
 
   .phone #menu { padding: var(--t) var(--r) var(--b) var(--l); }
   .phone #card h1 { margin: 0; font-size: 28px; }
   .phone:has(#rush:not([hidden])) #card h1 { display: none; }   /* 衝分打到一半暫停：上面是分數，標題會疊到 */
   .phone #modes { display: flex; justify-content: center; gap: 12px; margin: 8px 0 12px; }
   .phone #modes .hands, .phone #setup { display: none; }
-  .phone #modes button { min-width: 82px; min-height: 44px; padding: 0 12px; }
+  .phone #modes button { min-width: 82px; padding: 0 12px; }
   .phone #cue { margin: 0 0 6px; }
   .phone #ways { margin: 0 12px 14px; font-size: 13px; }
   .phone #extras { display: flex; justify-content: center; gap: 10px; cursor: default; }
-  .phone #extras button { min-width: 88px; min-height: 44px; padding: 0 14px; background: rgba(255,255,255,.94); color: #222; font-size: 15px; }
+  .phone #extras button { min-width: 88px; padding: 0 14px; background: rgba(255,255,255,.94); color: #222; font-size: 15px; }
   .phone.short #result .sheet { width: min(470px, var(--w) * .92); }
-  .phone #result button { min-height: 44px; }
+  .phone #menu button { min-height: 44px; }                    /* 手指點得到，選單、暫停、結算的按鈕都算 */
 </style>
 <script type="importmap">
 { "imports": {
@@ -194,6 +194,7 @@ const TUNE = {
 const asked = new URLSearchParams(location.search), phone = asked.has('phone') || matchMedia('(pointer: coarse)').matches;
 const view = { w: 0, h: 0, turned: false };                   // 遊戲的寬高，由 resize() 量
 const placeOf = e => view.turned ? [e.clientY, view.h - e.clientX] : [e.clientX, e.clientY];   // 手指或滑鼠在遊戲畫面上的哪裡
+const tuned = phone ? TUNE.phone : { ratio: 2 };               // 電腦沒寫的，就用各個檔案自己的預設值
 document.body.classList.toggle('phone', phone);
 
 await RAPIER.init();
@@ -207,7 +208,7 @@ const WALL = group(SOLID, PROP | PLAYER | DEBRIS | PERSON);
 // ---- 場景 ----
 const scene = new THREE.Scene();
 const renderer = new THREE.WebGLRenderer({ antialias: true });
-renderer.setPixelRatio(Math.min(devicePixelRatio, phone ? TUNE.phone.ratio : 2));
+renderer.setPixelRatio(Math.min(devicePixelRatio, tuned.ratio));
 renderer.shadowMap.enabled = true;
 renderer.shadowMap.type = THREE.PCFSoftShadowMap;
 document.body.prepend(renderer.domElement);
@@ -217,7 +218,7 @@ world.createCollider(RAPIER.ColliderDesc.cuboid(40, 0.5, 40).setTranslation(0, -
 
 const yaw = a => ({ x: 0, y: Math.sin(a / 2), z: 0, w: Math.cos(a / 2) });
 const voices = createVoices(), sound = createSound(voices.attach), solids = [], seats = [];   // 人聲和音樂接在 sound.js 的混音台上
-const breaking = createBreaking({ THREE, RAPIER, world, scene, on: onEvent, scraps: phone ? TUNE.phone.scraps : undefined,
+const breaking = createBreaking({ THREE, RAPIER, world, scene, on: onEvent, scraps: tuned.scraps,
   groups: { prop: group(PROP, SOLID | PROP | PLAYER | DEBRIS | PERSON), debris: group(DEBRIS, SOLID | PROP) } });
 const { cutaway, boxes, propMat } = buildOffice(THREE, scene, {
   // 牆畫得矮是為了看得到裡面，碰撞做到 6 公尺高，東西才不會飛出辦公室
@@ -227,10 +228,10 @@ const { cutaway, boxes, propMat } = buildOffice(THREE, scene, {
   },
   onProp: p => breaking.add(p),
   onSeat: s => seats.push(s),
-  shadow: phone ? TUNE.phone.shadow : undefined,
+  shadow: tuned.shadow,
 });
 const effects = createEffects({ THREE, scene, solids, cutaway });
-const people = createPeople({ THREE, RAPIER, world, scene, seats, solids, breaking, zoom: phone ? TUNE.phone.bubble : 1, on: onEvent, groups: { person: group(PERSON, SOLID | PROP), limb: group(PERSON, SOLID | PROP) } });
+const people = createPeople({ THREE, RAPIER, world, scene, seats, solids, breaking, zoom: tuned.bubble, on: onEvent, groups: { person: group(PERSON, SOLID | PROP), limb: group(PERSON, SOLID | PROP) } });
 const chaos = createChaos({ THREE, RAPIER, world, scene, breaking, effects, hud: document.getElementById('hud'), on(ev) {   // 連鎖反應自己的事件：只給音效，震波另外把人掀倒
   voices.play(ev);
   if (ev.id === 'shock') people.strike({ origin: ev.pos, facing: { x: 0, y: 0, z: 0 }, side: 1, power: ev.power * 1.3, reach: ev.radius, lift: 0.6 });
@@ -284,12 +285,12 @@ walker.enableSnapToGround(0.3);
 // 虛擬搖桿：x、z 是往哪走（長度是 1，沒在走就是 0），id 是哪一根手指，cx、cy 是圈的中心
 const stick = { id: null, x: 0, z: 0, cx: 0, cy: 0 };
 function moveStick(x, y) {
-  const [radius, dead] = TUNE.phone.stick, dx = x - stick.cx, dy = y - stick.cy, far = Math.hypot(dx, dy), out = Math.max(0, far - radius);
-  if (out) { stick.cx += dx / far * out; stick.cy += dy / far * out; }   // 手指滑出圈外，圈跟著走
+  const [radius, dead] = TUNE.phone.stick, dx = x - stick.cx, dy = y - stick.cy, far = Math.hypot(dx, dy);
+  if (far > radius) { stick.cx = x - dx / far * radius; stick.cy = y - dy / far * radius; }   // 手指滑出圈外，圈跟著走
   [stick.x, stick.z] = far > dead ? [dx / far, dy / far] : [0, 0];
   const [ring, knob] = stickBox.children;
   stickBox.style.transform = `translate(${stick.cx}px, ${stick.cy}px)`;
-  Object.assign(ring.style, { left: `${-radius}px`, top: `${-radius}px`, width: `${radius * 2}px`, height: `${radius * 2}px` });
+  ring.style.inset = `${-radius}px`;
   knob.style.transform = `translate(${x - stick.cx}px, ${y - stick.cy}px)`;
 }
 function holdStick(id, x, y) { Object.assign(stick, { id, cx: x, cy: y }); moveStick(x, y); stickBox.classList.add('on'); }
@@ -307,8 +308,7 @@ function resize() {
   camera.updateProjectionMatrix();
   renderer.setSize(w, h);
 }
-let measure = 0;
-addEventListener('resize', () => { resize(); if (phone) { clearTimeout(measure); measure = setTimeout(resize, 300); } });   // iPhone 剛轉的那一刻，寬高有時還是舊的，等一下再量一次
+addEventListener('resize', () => { resize(); if (phone) setTimeout(resize, 300); });   // iPhone 剛轉的那一刻，寬高有時還是舊的，等一下再量一次。沒變的話 resize() 什麼都不做
 resize();
 
 // ---- 打擊感 ----
@@ -432,7 +432,7 @@ const saved = key => { try { return sessionStorage.getItem(key) === '1'; } catch
 const save = (key, on) => { try { sessionStorage.setItem(key, on ? '1' : '0'); } catch { /* 瀏覽器不給存就每次都從有聲音開始 */ } };
 let muted = saved('muted'), noMusic = saved('noMusic'), away = false, resetTimer = 0, playing = false, started = false;
 function applyMute() {
-  sound.setMuted(muted || away || !playing);
+  sound.setMuted(muted || away && !phone || !playing);        // 手機不看 away：切出去一定會暫停，切回來 iPhone 又不一定會通知
   voices.setMusic(!noMusic);
   writeHint();
 }
@@ -577,7 +577,6 @@ function play() {
   told = hands;
   if (goal === 'rush') rush.arm(hands); else rush.cancel();
   playing = started = true;
-  if (phone) away = false;                                    // 點了才會開始，人一定在：iPhone 切回來時不一定會通知
   applyMute();
 }
 function pause() {
@@ -638,7 +637,7 @@ addEventListener('keyup', e => {
   if (e.key === 'Meta') { for (const a of ACTIONS) if (!binds[a.id].startsWith('Mouse')) release(binds[a.id]); }   // Mac 按著 Command 時，其他鍵放開不會通知
   release(codeOf(e));
 });
-let swallow = false;                                          // 改鍵時按的那一下左鍵，不要又點到底下的按鈕
+let swallow = false;                                          // 改鍵時按的那一下左鍵、手機玩的時候按下的手指，不要又點到底下的按鈕
 // 用 mouse 事件：pointer 事件在左右鍵同時按時，放開其中一顆不會通知
 addEventListener('mousemove', e => { if (!playing || phone) return; if (locked()) moveCross(cross.x + e.movementX * TUNE.mouse, cross.y + e.movementY * TUNE.mouse); else moveCross(e.clientX, e.clientY); });
 addEventListener('mousedown', e => {
@@ -681,8 +680,8 @@ addEventListener('contextmenu', e => e.preventDefault());
 addEventListener('blur', () => { away = true; pause(); applyMute(); });
 addEventListener('focus', () => { away = false; applyMute(); });
 document.addEventListener('visibilitychange', () => {
-  if (phone) { away = document.hidden; if (away) pause(); }   // 手機切出去時不一定有 blur
-  else away = document.hidden || !document.hasFocus();
+  away = document.hidden || !document.hasFocus();
+  if (phone && document.hidden) pause();                      // 手機切出去時不一定有 blur
   applyMute();
 });
 
@@ -900,7 +899,7 @@ const gauge = !asked.has('fps') ? null : (() => {
   }
   show('-');
   return function count(time, calc, draw) {                   // 每格叫一次，毫秒。暫停和結算時不會叫
-    if (!counting && playing && acted) { counting = true; second = fresh(); }   // 動之前的不算
+    if (!counting && acted) { counting = true; second = fresh(); }   // 動之前的不算
     add(second, { frames: 1, time: time / 1000, calc, draw });
     if (second.time < 1) return;
     const fps = second.frames / second.time;
@@ -911,9 +910,9 @@ const gauge = !asked.has('fps') ? null : (() => {
 })();
 let last = performance.now();
 renderer.setAnimationLoop(now => {
-  const gap = now - last, real = Math.min(1, gap / 1000), dt = Math.min(1 / 30, Math.max(1 / 240, real)), begun = gauge && performance.now();
+  const gap = now - last, real = Math.min(1 / 30, gap / 1000), dt = Math.max(1 / 240, real), begun = performance.now();   // 一格最多算 1/30 秒，遊戲和倒數都用這個上限
   last = now;
-  if (playing && rush.step(Math.min(real, 1 / 30))) finish();   // 倒數用真實時間，停頓和慢動作都照走。低於 30 格時遊戲會變慢，倒數也跟著慢，一局玩到的份量才一樣
+  if (playing && rush.step(real)) finish();                   // 倒數用真實時間，停頓和慢動作都照走。低於 30 格時遊戲會變慢，倒數也跟著慢，一局玩到的份量才一樣
   if (started && !playing) { animate(0, 0); renderer.render(scene, camera); return; }   // 暫停。還沒開始的時候，辦公室照常上班
   slowWait -= dt;
   let gameDt = 0;
@@ -931,7 +930,7 @@ renderer.setAnimationLoop(now => {
   voices.setRage(chaos.frenzy ? 1 : chaos.rage);
   showWeapon();
   animate(dt, gameDt);
-  const drawn = gauge && performance.now();
+  const drawn = performance.now();
   renderer.render(scene, camera);
   gauge?.(gap, drawn - begun, performance.now() - drawn);
 });
