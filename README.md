@@ -1,10 +1,12 @@
 # 辦公室 3D
 
+線上玩：<https://wemee.github.io/office-smash/>
+
 直接點兩下 html 檔用瀏覽器開（需要網路，Three.js 和 Rapier 從 CDN 載入），不用安裝，也沒有環境變數。所有檔案要放在同一個資料夾。
 
 ## 操作（game.html）
 
-開始畫面有三排選項，互相獨立，怎麼搭都能玩。選過的會記在瀏覽器（localStorage 的 `office-hands`、`office-play`、`office-hero`）；沒選過時是手動＋發洩＋男主角。手機版還沒做（只先把手機的預設設成自動攻擊＋衝分）。
+開始畫面有三排選項，互相獨立，怎麼搭都能玩。選過的會記在瀏覽器（localStorage 的 `office-hands`、`office-play`、`office-hero`）；沒選過時是手動＋發洩＋男主角。手機打開會自動換成手機版（只有自動攻擊，預設衝分），還在試玩調整，見 `docs/plan-mobile.md`。
 
 | 選項 | 內容 |
 | --- | --- |
@@ -104,6 +106,10 @@
 - `effects.js`：火花、灰塵、玻璃屑、水、紙、星星、牆上的裂痕，只管畫面。
 - `sound.js`、`sound-data.js`：東西被砸的音效，和內嵌的取樣。
 - `voices.js`：同事的怪叫、武器和設備的音效、背景音樂，全部由程式合成。
+
+## 上線
+
+推到 `main` 就會自動更新線上的遊戲（`.github/workflows/deploy.yml`），**推上去就等於公開**。`site/build.sh` 把 `game.html` 變成首頁，並插入 `site/head.html`（不進搜尋引擎、GA4）；網站才需要的東西放這裡，不要寫進 `game.html`。`site/build.sh` 也可以在本機跑，結果在 `_site/`。
 
 ## 調手感
 

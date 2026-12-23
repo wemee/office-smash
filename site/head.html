@@ -1,0 +1,15 @@
+<!-- 獨立頁面，不進搜尋引擎。robots.txt 不要擋這個路徑：擋了搜尋引擎就讀不到這行 -->
+<meta name="robots" content="noindex">
+<!-- Google tag (gtag.js)：和主站同一個 GA4。只在正式網址送；按住 R 重來會重新載入頁面，不重複算瀏覽 -->
+<script>
+if (location.hostname === 'wemee.github.io') {
+  window.dataLayer = window.dataLayer || [];
+  window.gtag = function () { dataLayer.push(arguments); };
+  gtag('js', new Date());
+  gtag('config', 'G-L980F1NV6M', { send_page_view: performance.getEntriesByType('navigation')[0]?.type !== 'reload' });
+  const tag = document.createElement('script');
+  tag.async = true;
+  tag.src = 'https://www.googletagmanager.com/gtag/js?id=G-L980F1NV6M';
+  document.head.append(tag);
+}
+</script>

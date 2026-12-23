@@ -133,11 +133,7 @@
 
 ### 9. 上線（使用者說可以才做，push 就等於公開）
 
-網站的 repo 在 `~/Documents/workspace/wemee.github.io`，遊戲放在 `public/office-smash/`，push 到 `main` 會自動部署。
-
-- `game.html` 複製成那邊的 `index.html`，但**那邊的 `<head>` 多了一段 `noindex` 和 GA4，要留著**，不要整個蓋掉。
-- 其他複製 `game.html` 用到的 `.js` 和新的 `icon.png`。這個專案的 `index.html`（佈局草稿）、`docs/`、`README.md` 不要放上去。
-- GitHub Pages 會快取 10 分鐘，剛更新完可能新舊檔案混在一起而出錯，等 10 分鐘再試。
+2026-12-23 改了：遊戲有自己的 repo，推到 `main` 就會自動上線，不用再複製到主站。noindex 和 GA4 在 `site/head.html`，新的 `icon.png` 要在 `site/build.sh` 加一行複製。做法見 `README.md` 的「上線」。
 
 ---
 

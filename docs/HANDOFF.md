@@ -62,6 +62,8 @@
 
 ## 版本
 
-專案有本機 git（分支 `main`，沒有遠端）。第一個 commit 是收拾功能動工前的版本。
+2026-12-23 起是公開的 repo：<https://github.com/wemee/office-smash>（分支 `main`）。使用者決定直接公開，並用這個 repo 的 GitHub Pages 上線：<https://wemee.github.io/office-smash/>。
 
-使用者已經把遊戲公開在 <https://wemee.github.io/office-smash/>（repo 在 `~/Documents/workspace/wemee.github.io` 的 `public/office-smash/`）。2026-12-23 時線上的是 `78f4294`。更新的步驟在 `plan-mobile.md` 第 9 項；push 就等於公開，使用者說可以才做。
+推到 `main` 就會自動上線，所以**推之前要使用者說可以**；本機 commit 不受影響。做法見 `README.md` 的「上線」。主站 repo（`wemee.github.io`）的 `public/office-smash/` 是舊的手動複製版，不要再同步。
+
+`docs/` 也是公開的，不要寫客戶名稱和真實姓名。
