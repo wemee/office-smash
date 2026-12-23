@@ -118,7 +118,7 @@
 | 新增動作、改預設的鍵 | `game.html` 的 `ACTIONS`，一個動作一行，設定畫面會自動跟上 |
 | 每把武器的力道、速度、範圍、停頓 | `weapons.js` 開頭的 `LIST` |
 | 跳躍攻擊的力道、震波大小、落地後幾秒不能動 | `LIST` 裡每把武器的 `dive`；最高點停多久、震波最多推幾件在 `DIVE`，空中丟在 `AIR` |
-| 同事說的話 | `people.js` 的 `LINES`；師父和徒弟的在 `TALK` |
+| 同事說的話 | `people.js` 的 `LINES`（大家都會講）、`TEAM`（PM 和工程師各自的，誰是 PM 看 `PMS`）；師父和徒弟的在 `TALK` |
 | 同事的反應、躺多久、對話框數量 | `people.js` 的 `TUNE` |
 | 停手後大家多久不怕主角 | `people.js` 的 `TUNE.settle`，越大越快 |
 | 形影不離那兩位的體型、貼多近、追多快 | `people.js` 的 `DUO`，和 `TUNE` 的 `cling`、`chase` |
