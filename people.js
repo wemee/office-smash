@@ -7,6 +7,7 @@
 // 收拾：派工在 cleanup.js。這裡只管走過去（haul）、原地做事（toil）、手上的掃把和紙箱（tool）；被打或嚇跑就丟下工具（drops）
 // 站著的人自己算路線走，剛體只是跟著走的感應器，不會推東西也不會擋人。
 // 所有人都是同一個 InstancedMesh 的方塊，全部只要一個 draw call。
+// 紙屑大戰：enclose() 之後 war 有值，鎖門、紙屑會被家具擋住、打得到人。誰參戰（foe）、丟倒了沒（ko）由 paper.js 決定
 // 其中兩個人（DUO）形影不離：瘦的永遠黏著胖的，誰被打飛了都會跑回他身邊，見 stick()
 // zoom：對話框放大幾倍。手機螢幕小，照原本的大小看不清楚
 function createPeople({ THREE, RAPIER, world, scene, groups, seats, solids, breaking, zoom = 1, on = () => {} }) {
@@ -183,7 +184,7 @@ CREW.forEach((look, i) => {
   const p = { id: i, voice: VOICE[i] ?? i, size, build, joint: JOINT.map((j, b) => vec(j.x * (PARENT[b] ? 1 : build.wide), j.y, j.z)), pal: null, duo: !!build.who, side: 1, v: 0, chase: 0, scold: 0, preach: 5, answer: 0, away: false, flat: 1, flatV: 0, trod: 0, body, collider, x: 0, y: 0, z: 0, yaw: 0, state: 'work', t: 0, until: 0, fear: 0, sitting: false, mug: false,
     brave: i % 5 === 4 || i === 7, thrower: i % 3 === 1, hider: i % 3 === 0, pace: build.pace || 0.9 + srnd() * 0.25, phase: srnd() * 9, stride: 0,
     seat: null, goal: { x: 0, z: 0, yaw: 0, act: 'wait', time: 5 }, path: [], step: 0, pending: false, lost: false, climb: false, deadline: 0, mate: null,
-    look: { x: 0, z: 0, until: -1 }, push: vec(), hush: 0, job: null, tool: null, haste: 2, nerve: 3, windup: 0, chatter: rand(2, 9),   // job：cleanup.js 派的工作｜tool：手上的 broom、box｜nerve：主角多近就跑
+    look: { x: 0, z: 0, until: -1 }, push: vec(), hush: 0, job: null, tool: null, haste: 2, nerve: 3, windup: 0, foe: false, ko: false, chatter: rand(2, 9),   // job：cleanup.js 派的工作｜tool：手上的 broom、box｜nerve：主角多近就跑｜foe、ko：紙屑大戰時正在參戰、被丟倒了躺到這一波結束
      thud: 0, rag: null, stars: 0,
     off: vec(0, 0.7, 0), q: Array.from({ length: BONES }, () => new THREE.Quaternion()), at: Array.from({ length: BONES }, () => vec()), wq: Array.from({ length: BONES }, () => new THREE.Quaternion()) };
   for (const [bone, x, y, z, w, h, d, color] of outfit(look, build)) cubes.push({ p, bone, color, mug: false, tool: null, local: new THREE.Matrix4().makeScale(w, h, d).setPosition(x, y, z) });
@@ -205,6 +206,7 @@ crowd.frustumCulled = false;
 cubes.forEach((c, i) => crowd.setColorAt(i, new THREE.Color(c.color)));
 scene.add(crowd);
 
+let war = null;                                               // 紙屑大戰的規則（paper.js 給的），平常是 null，見 enclose()
 let clock = 0, terror = 0, lost = 0, knocks = 0, arrivals = 0, flights = 0, searches = 0, px = 0, py = 0, pz = 0, pvx = 0, pvz = 0, stomps = 0;
 
 // ---- 地圖：25 公分一格。0 空、1 靠近家具、2 門、9 家具、10 牆 ----
@@ -293,7 +295,7 @@ function search(p, gx, gz, limit) {                           // A*，會繞開�
   round++; heapSize = 0;
   seen[start] = round; score[start] = 0; from[start] = -1; push(start, 0);
   let found = false;
-  const shun = BUSY[p.state] ? 3.6 : 2.5;                    // 收拾的人繞遠一點：主角 3 公尺內他們就會嚇跑
+  const shun = war && p.foe ? 1 : BUSY[p.state] ? 3.6 : 2.5;   // 參戰的就是要靠過來。 收拾的人繞遠一點：主角 3 公尺內他們就會嚇跑
   while (heapSize) {
     const i = pop();
     if (i === goal) { found = true; break; }
@@ -332,7 +334,8 @@ const SPOTS = [[2.46, 0.75, Math.PI, 'copy'], [3.2, 0.75, Math.PI, 'copy'], [3.4
   [4.68, 0.95, Math.PI, 'drink'], [5.9, 1.05, Math.PI, 'drink'], [1.05, 5.1, -Math.PI / 2, 'think'], [-5.6, 1.0, -Math.PI / 2, 'drink'], [5.4, 8.5, Math.PI / 2, 'think'], [2.6, -2.6, Math.PI, 'phone'], [5.4, 6.7, Math.PI / 2, 'phone'], [-2.6, 1.3, 0, 'phone'],
   [-5.4, -8.2, Math.PI, 'copy'], [-5.4, -10.3, 0, 'think'], [-1.55, -5.75, 0, 'drink'], [-6.2, -5.4, -Math.PI / 2, 'phone'], [-0.4, -9.9, 0, 'phone']];   // 最後一排在另一間：掌鏡、入鏡、廚房、麻將間窗邊、客廳
 const CORNERS = [[2.6, -1.8], [5.2, 6.1], [4.5, 11.0], [-2.6, 1.5], [5.2, 8.7], [0.9, -1.1], [5.9, 2.2], [0.3, -9.3]];   // 聊天的地方
-flood(cellAt(SPOTS[11][0], SPOTS[11][1]), walls, N, i => { inside[i] = 1; });
+const LOBBY = SPOTS[11];                                      // 玄關：一定走得到的地方
+flood(cellAt(LOBBY[0], LOBBY[1]), walls, N, i => { inside[i] = 1; });
 for (let i = 0; i < N; i++) if (!inside[i]) walls[i] = WALL;           // 走不到的（室外、機房）都當牆，才不會有人跑出去
 for (let i = W; i < N - W; i++) if (inside[i] === 1) for (const j of [i - 1, i + 1, i - W, i + W]) if (!inside[j]) inside[j] = 2;   // 2：貼著牆的一圈
 refresh();
@@ -340,7 +343,7 @@ refresh();
 const chairs = breaking.props.filter(p => !p.anchored && p.mass === 9);
 planned.set(map);
 const reached = new Uint8Array(N);                           // 有些位子被牆和桌子夾住，走不進去，就不派人坐
-const todo = [nearFree(SPOTS[11][0], SPOTS[11][1])];
+const todo = [nearFree(LOBBY[0], LOBBY[1])];
 while (todo.length) { const i = todo.pop(); if (reached[i] || map[i] >= FURNITURE) continue; reached[i] = 1; todo.push(i - 1, i + 1, i - W, i + W); }
 const seatOf = ({ x, z, facing, who }) => ({ x, z, who, yaw: Math.PI - facing, owner: null, chair: chairs.find(c => Math.hypot(c.home.x - x, c.home.z - z) < 0.2) });
 const desks = seats.map(seatOf).filter(s => s.who !== 'dennis' && reached[nearFree(s.x, s.z)]);
@@ -632,7 +635,7 @@ function tumble(p, dt) {
     rag.hung = t.y > 1.5 && speed < 1 && p.state !== 'held' ? rag.hung + dt : 0;                          // 卡在看不見的牆角、掛在半空中
     if (rag.hung > 0.4) return rescue(p);
   } else rag.still += dt;
-  if (p.state === 'fly' && (rag.t > 0.6 && rag.still > 0.25 || rag.t > 6)) { limbs(p, false); setState(p, 'down', p.pal ? rand(0.8, 1.5) : rand(...TUNE.stars)); yell(p, 'dizzy', 0.4, 0.45); }
+  if (p.state === 'fly' && (rag.t > 0.6 && rag.still > 0.25 || rag.t > 6)) { limbs(p, false); setState(p, 'down', p.ko ? Infinity : war ? rand(0.3, 0.8) : p.pal ? rand(0.8, 1.5) : rand(...TUNE.stars)); yell(p, 'dizzy', 0.4, 0.45); }
   else if (p.state === 'down' && p.t > p.until) standUp(p);
 }
 function rescue(p) {                                          // 真的不見了：放回最後一個正常的地方
@@ -640,11 +643,12 @@ function rescue(p) {                                          // 真的不見了
   if (!Number.isFinite(p.off.lengthSq())) p.off.set(0, 0.3, 0);
   for (const q of p.q) if (!Number.isFinite(q.lengthSq())) q.identity();
   standUp(p);
+  if (p.ko) knock(p, 0, 2, 0, 1);                             // 紙屑大戰：被丟倒的不能就這樣站起來，不然這一波算不完
 }
 function standUp(p) {
   const wx = p.x + p.off.x, wz = p.z + p.off.z;
   let i = nearFree(p.rag.x, p.rag.z);
-  if (i < 0) i = cellAt(SPOTS[11][0], SPOTS[11][1]);
+  if (i < 0) i = cellAt(LOBBY[0], LOBBY[1]);
   dropRagdoll(p);
   p.x = cellX(i); p.z = cellZ(i);
   p.off.x = wx - p.x; p.off.z = wz - p.z;
@@ -732,7 +736,7 @@ function flyingThings() {                                     // 飛過來的家
     }
   }
   for (const a of people) {
-    if (!a.rag || a.rag.parts[0].v.lengthSq() < 12) continue;
+    if (!a.rag || a.ko || a.rag.parts[0].v.lengthSq() < 12) continue;   // 紙屑大戰：被丟倒的人不會把旁邊的也撞倒
     for (const p of people) if (!p.rag && !(p.state === 'stick' && p.pal === a) && Math.hypot(a.x - p.x, a.z - p.z) < 0.5 && a.off.y < 1.5) hitBy(p, a.rag.parts[0].v, 0.6);
   }
 }
@@ -876,7 +880,7 @@ const face = (p, x, z, dt, rate = 9) => { p.yaw += turn(Math.atan2(x - p.x, z - 
 
 function live(p, dt) {
   p.t += dt;
-  p.fear = Math.max(0, p.fear - TUNE.calm * dt);
+  p.fear = war ? 0 : Math.max(0, p.fear - TUNE.calm * dt);    // 紙屑大戰：沒有人會怕
   const far = Math.hypot(px - p.x, pz - p.z);
   if (p === big) preach(p);
   if (p.answer && clock > p.answer) { p.answer = 0; if (terror < 0.15 && Math.hypot(big.x - p.x, big.z - p.z) < 1.6) say(p, 'reply'); }
@@ -963,7 +967,7 @@ function live(p, dt) {
       p.chatter -= dt;
       if (p.chatter < 0) { p.chatter = rand(3, 6); yell(p, 'angry', 0.6, 0.9); }
       if (far < 1.4 && terror > 0.2 && p.t > 0.8) { if (Math.random() < 0.6) { flee(p); yell(p, 'scared', 0.7, 0.5); } else p.t = 0.2; }
-      else if ((p.thrower || p.brave) && p.fear > 0.12 && far > 3 && far < 7 && Math.random() < dt * 0.3 && mayThrow() && !walled(p.x, p.z, px, pz)) { nextThrow = clock + volley.gap; setState(p, 'throw'); }
+      else if (!war && (p.thrower || p.brave) && p.fear > 0.12 && far > 3 && far < 7 && Math.random() < dt * 0.3 && mayThrow() && !walled(p.x, p.z, px, pz)) { nextThrow = clock + volley.gap; setState(p, 'throw'); }
       else if (p.t > p.until && p.fear < 0.3) { if (Math.random() < 0.4) say(p, 'back'); backToWork(p); }
       break;
     case 'throw':
@@ -972,7 +976,7 @@ function live(p, dt) {
       if (p.t > 0.75) { p.fear -= 0.12; setState(p, 'angry', rand(2, 5)); }   // 丟完消一點氣
       break;
     case 'stumble':
-      if (p.t > p.until) { p.push.set(0, 0, 0); if (p.fear > 0.35) flee(p); else backToWork(p); }
+      if (p.t > p.until) { p.push.set(0, 0, 0); if (war && p.foe) setState(p, 'idle', 9); else if (p.fear > 0.35) flee(p); else backToWork(p); }   // 參戰的接下來去哪由 paper.js 決定
       break;
     case 'getup':
       if (p.t > (p.pal ? 0.8 : 1.15)) setState(p, 'shake', p.pal ? 0.25 : rand(0.7, 1.2));   // 瘦的急著找人，爬起來就跑
@@ -980,6 +984,7 @@ function live(p, dt) {
     case 'shake':
       if (p.t < p.until) break;
       if (p.pal) { p.chatter = 0; stick(p); break; }
+      if (war) { if (p.foe) setState(p, 'idle', 9); else backToWork(p); break; }
       p.look.x = px; p.look.z = pz; p.look.until = clock + 2;
       { const r = Math.random();
         if (p.brave ? r < 0.7 : r < 0.25) { p.chatter = 0.3; setState(p, 'angry', rand(5, 9)); }
@@ -1007,7 +1012,7 @@ function spread(dt) {                                         // 站著的人互
     if (d < 0.5 && py < 0.4 && (p.state !== 'go' && p.state !== 'haul' || Math.hypot(pvx, pvz) > 0.2)) {   // 主角站著不動時，路過的人直接擠過去，才不會在走道上塞成一團
       const v = Math.hypot(pvx, pvz) || 1, side = dx * pvz - dz * pvx > 0 ? 1 : -1, ax = dx / d + pvz / v * side * 1.5, az = dz / d - pvx / v * side * 1.5, k = (0.5 - d) * ease(25, dt) / Math.hypot(ax, az);   // 往旁邊讓，不要一路被推著走
       shove(p, ax * k, az * k);
-      if (p.state !== 'stumble' && p.state !== 'getup' && Math.hypot(pvx, pvz) > 0.8) { p.push.set(ax, 0, az).setLength(2.4); p.fear += 0.12; setState(p, 'stumble', 0.5); if (Math.random() < 0.4) yell(p, 'scared', 0.35, 0.5); }
+      if (!war && p.state !== 'stumble' && p.state !== 'getup' && Math.hypot(pvx, pvz) > 0.8) { p.push.set(ax, 0, az).setLength(2.4); p.fear += 0.12; setState(p, 'stumble', 0.5); if (Math.random() < 0.4) yell(p, 'scared', 0.35, 0.5); }
     }
     if (p.state === 'stumble') { const k = dt * Math.max(0, 1 - p.t / 0.5); shove(p, p.push.x * k, p.push.z * k); }
   }
@@ -1031,18 +1036,33 @@ function lob(p) {                                             // 收拾用：叫
   nextThrow = clock + volley.gap; p.windup = 0.001;
   return true;
 }
-const balls = Array.from({ length: 40 }, () => ({ on: false, p: vec(), v: vec(), t: 0, rest: false }));
-const ballMesh = new THREE.InstancedMesh(new THREE.IcosahedronGeometry(0.075, 0), new THREE.MeshStandardMaterial({ color: 0xfbfaf5, roughness: 0.95, flatShading: true }), balls.length);
-ballMesh.castShadow = true; ballMesh.frustumCulled = false;
-scene.add(ballMesh);
-let nextBall = 0;
+let balls = [], ballMesh = null, nextBall = 0;
+function makeBalls(count, radius) {
+  ballMesh?.removeFromParent();
+  balls = Array.from({ length: count }, () => ({ on: false, p: vec(), v: vec(), t: 0, rest: false, by: null, only: false, spent: false, at: 0 }));
+  ballMesh = new THREE.InstancedMesh(new THREE.IcosahedronGeometry(radius, 0), new THREE.MeshStandardMaterial({ color: 0xfbfaf5, roughness: 0.95, flatShading: true }), count);
+  ballMesh.castShadow = true; ballMesh.frustumCulled = false;
+  scene.add(ballMesh);
+}
+makeBalls(40, 0.075);
+// 平常丟得多準。flight：這麼遠要飛幾秒｜lead：瞄主角幾秒後的位置（給距離）｜blur：左右前後最多偏幾公尺｜high：瞄多高。紙屑大戰時用 war.style，每波不一樣
+const CASUAL = { flight: far => clamp(far / 7, 0.3, 0.9), lead: () => 0.3, blur: 0.25, high: 1.25 };
 function throwBall(p) {
-  const b = balls[nextBall++ % balls.length], hand = v1.set(0, -0.25, 0).applyQuaternion(p.wq[FORE]).add(p.at[FORE]);
-  b.on = true; b.rest = false; b.t = 0; b.p.copy(hand);
-  const dx = px + pvx * 0.3 + rand(-0.25, 0.25) - hand.x, dz = pz + pvz * 0.3 + rand(-0.25, 0.25) - hand.z, time = clamp(Math.hypot(dx, dz) / 7, 0.3, 0.9);
-  b.v.set(dx / time, (1.25 - hand.y) / time + 7 * time, dz / time);
+  const { flight, lead, blur, high } = war ? war.style : CASUAL, hand = v1.set(0, -0.25, 0).applyQuaternion(p.wq[FORE]).add(p.at[FORE]);
+  if (war) indoors(p, hand);
+  const soon = lead(Math.hypot(px - hand.x, pz - hand.z)), dx = px + pvx * soon + rand(-blur, blur) - hand.x, dz = pz + pvz * soon + rand(-blur, blur) - hand.z;
+  launch(hand, dx, high - hand.y, dz, flight(Math.hypot(dx, dz)), p);
+}
+function launch(from, dx, dy, dz, time, by = null) {          // 從 from 丟出去，time 秒後剛好到 (dx, dy, dz) 那麼遠的地方。by：誰丟的，主角是 null
+  const b = war ? spareBall() : balls[nextBall++ % balls.length];
+  if (!b) return null;
+  Object.assign(b, { on: true, rest: false, t: 0, by, only: false, spent: false });
+  b.p.copy(from);
+  b.v.set(dx / time, dy / time + 7 * time, dz / time);
+  return b;
 }
 function stepBalls(dt) {
+  if (war) return stepWarBalls(dt);
   balls.forEach((b, i) => {
     if (!b.on) { m1.makeScale(0, 0, 0); }
     else {
@@ -1063,6 +1083,89 @@ function stepBalls(dt) {
     ballMesh.setMatrixAt(i, m1);
   });
   ballMesh.instanceMatrix.needsUpdate = true;
+}
+
+// 紙屑大戰的紙屑：大一點，會被牆、家具、隔板、玻璃擋住，停在地上或桌上。同事丟的打主角，主角丟的打同事
+// b.only：只打得到參戰的人｜b.spent：碰過東西了，之後彈到人不算｜b.at：什麼時候停下來的
+const WAD = { count: 120, radius: 0.11, clear: 0.08, reach: 0.32, wide: 0.4 }, PAPER = (8 << 16) | 3;   // clear：剛出手幾秒內不會被自己旁邊的桌子擋住｜reach、wide：離主角、同事多近算打中。PAPER：以碎片的身分去撞牆和物件，跟 chaos.js 一樣
+const WHITE = new THREE.Color(0xffffff), THEIRS = new THREE.Color(0xffdf6b), way = vec(), face3 = vec();
+function spareBall() {                                        // 先用空的，再用躺最久的，不拿還在飛的
+  let old = null;
+  for (const b of balls) { if (!b.on) return b; if (b.rest && (!old || b.at < old.at)) old = b; }
+  return old;
+}
+function indoors({ x, z }, hand) {                            // 站在玻璃或牆旁邊時，手會伸到另一邊：從身體這一側丟
+  Object.assign(beam.origin, { x, y: hand.y, z }); Object.assign(beam.dir, { x: hand.x - x, y: 0, z: hand.z - z });
+  const hit = world.castRay(beam, 1.2, true, undefined, PAPER, undefined, undefined, c => { const o = c.parent().userData; return !o || o.anchored; });
+  if (hit) { const k = Math.max(0, hit.timeOfImpact - 0.3); hand.x = x + (hand.x - x) * k; hand.z = z + (hand.z - z) * k; }
+}
+const arcFrom = vec(), arcTo = vec();
+function thrown(from, dx, dy, dz, time) {                     // 照 launch() 那樣丟，中間會不會被東西擋住。拋物線切成五段直線來看，快到的時候不看，人坐的椅子不算擋路
+  const up = dy / time + 7 * time, end = time * Math.max(0, 1 - 0.4 / Math.hypot(dx, dz));
+  arcFrom.copy(from);
+  for (let k = 1; k <= 5; k++) {
+    const t = end * k / 5, early = end * (k - 1) / 5 < WAD.clear;
+    arcTo.set(from.x + dx * t / time, from.y + up * t - 7 * t * t, from.z + dz * t / time);
+    if (!sightline(arcFrom, arcTo, o => !early || !o || o.anchored)) return false;
+    arcFrom.copy(arcTo);
+  }
+  return true;
+}
+function sightline(a, b, test = () => true) {                 // 兩點中間有沒有東西。test 收到擋路的那件（牆是 undefined），回傳 false 就當沒看到
+  Object.assign(beam.origin, xyz(a)); beam.dir.x = b.x - a.x; beam.dir.y = b.y - a.y; beam.dir.z = b.z - a.z;
+  return !world.castRay(beam, 1, true, undefined, PAPER, undefined, undefined, c => test(c.parent().userData));
+}
+const passable = (b, o) => o && !o.anchored && (b.t < WAD.clear || b.t > 5 && !breaking.heavy(o));   // 在椅子上彈很久下不來的，就讓它穿過去
+function crossing(b, far, x, z, wide, low, high) {            // 這一格走過的線段有沒有碰到站在 (x, z) 的人，回傳走多遠碰到，沒有就是 Infinity
+  const dx = x - b.p.x, dz = z - b.p.z, flat = way.x * way.x + way.z * way.z, s = flat ? clamp((dx * way.x + dz * way.z) / flat, 0, far) : 0, y = b.p.y + way.y * s;
+  return y > low && y < high && Math.hypot(dx - way.x * s, dz - way.z * s) < wide ? s : Infinity;
+}
+function tap(b, normal, strength, more) { on({ type: 'land', kind: 'paper', fx: [], pos: xyz(b.p), dir: xyz(way), strength, size: { x: 0.15, y: 0.15, z: 0.15 }, color: 0xfbfaf5, mass: 0.1, surface: 'prop', normal: xyz(normal), ...more }); }
+function flyBall(b, dt) {
+  b.t += dt; b.v.y -= 14 * dt;
+  const speed = b.v.length(), r = WAD.radius;
+  way.copy(b.v).divideScalar(speed || 1);
+  Object.assign(beam.origin, xyz(b.p)); Object.assign(beam.dir, xyz(way));
+  const hit = world.castRayAndGetNormal(beam, speed * dt + r, true, undefined, PAPER, undefined, undefined, c => !passable(b, c.parent().userData)), stuck = hit && face3.copy(hit.normal).lengthSq() < 0.5;   // stuck：一出生就在別的東西裡面
+  const far = hit && !stuck ? Math.max(0, hit.timeOfImpact - r) : speed * dt;
+  if (!b.spent && speed > 3) {                                // 彈過的、快停下來的不算打中
+    let who = null, near = b.by ? crossing(b, far, px, pz, WAD.reach, py, py + war.tall) : Infinity;
+    if (!b.by) for (const p of people) {
+      if (p.rag || b.only && !p.foe) continue;
+      const s = crossing(b, far, p.x, p.z, WAD.wide * p.size, 0, p.at[HEAD].y + 0.4 * p.size);
+      if (s < near) { near = s; who = p; }
+    }
+    if (near < Infinity) {
+      b.p.addScaledVector(way, near); b.spent = true;
+      tap(b, face3.copy(way).negate(), 0.18);
+      war.hit(b, who, xyz(way));
+      b.v.x *= -0.2; b.v.z *= -0.2; b.v.y = 1.5;
+      return;
+    }
+  }
+  b.p.addScaledVector(way, far);
+  if (stuck) { if (!hit.collider.parent().userData) b.v.negate(); }
+  else if (hit) {
+    const o = hit.collider.parent().userData, up = face3.y > 0.6, wobbly = o && !o.anchored && !breaking.heavy(o), into = b.v.dot(face3);   // wobbly：椅子、螢幕這種會動的，不能停在上面，不然它被推走紙屑就浮在半空
+    if (!b.spent) { b.spent = true; war.missed(b, !!o); }
+    if (speed > 3) tap(b, face3, Math.min(0.18, speed * 0.014));
+    b.v.addScaledVector(face3, -1.35 * Math.min(0, into));     // 往回彈三成五，貼著面的速度剩六成
+    b.v.addScaledVector(v2.copy(b.v).addScaledVector(face3, -b.v.dot(face3)), -0.4);
+    if (up && wobbly) { b.v.y = Math.max(b.v.y, 1.6); b.v.x += rand(-1.2, 1.2); b.v.z += rand(-1.2, 1.2); }
+    else if (up && b.v.lengthSq() < 0.3) { b.rest = true; b.at = clock; b.p.y += r * 0.8 - (hit.timeOfImpact - far) * -way.y; }
+  }
+  if (b.p.y < r * 0.8) { b.p.y = r * 0.8; b.v.y = Math.abs(b.v.y) * 0.3; }
+  if (b.t > 12) b.on = false;                                  // 卡住了：不要一直占著
+}
+function stepWarBalls(dt) {
+  balls.forEach((b, i) => {
+    if (b.on && !b.rest) flyBall(b, dt);
+    if (!b.on) m1.makeScale(0, 0, 0);
+    else m1.makeRotationFromEuler(e1.set(b.rest ? 1 : b.p.x * 9, i, b.rest ? 2 : b.p.z * 9)).setPosition(b.p);
+    ballMesh.setMatrixAt(i, m1);
+    ballMesh.setColorAt(i, b.by && !b.rest ? THEIRS : WHITE);  // 同事丟來的、還在飛的是黃的
+  });
+  ballMesh.instanceMatrix.needsUpdate = ballMesh.instanceColor.needsUpdate = true;
 }
 
 function litter(visit) {                                       // 收拾用：地上的紙屑，每顆問一次 visit(x, y, z, 顏色, 大小)，回傳 true 就清掉
@@ -1203,7 +1306,7 @@ function stepDoors(dt, fighting) {
   for (const d of doors) {
     if (!d.rec.anchored || d.rec.broken || d.rec.locked) continue;   // 被打過的門就歸 breaking.js 管，鎖住的不開
     const { home, mesh } = d.rec;
-    let near = false;
+    let near = !!war;                                         // 紙屑大戰：裡面的門一直開著，不然紙屑過不去
     for (const p of people) if (!p.rag && (p.state === 'go' || p.state === 'run' || p.state === 'haul' || p.state === 'stick') && Math.hypot(p.x - home.x, p.z - home.z) < 0.95) near = true;
     if ((d.open > 0.01 || !fighting) && Math.hypot(px - home.x, pz - home.z) < TUNE.door) near = true;   // 主角走近也會開。正在揮或蓄力時不開，才打得爛；已經開著的不用關
     if (!near && d.open < 0.001) continue;
@@ -1274,6 +1377,48 @@ people.forEach((p, i) => {
 });
 draw(); drawStars(0); stepBalls(0);
 
+// ---- 紙屑大戰：戰場是整個主辦公室。每間辦公室只叫一次；離開這個玩法會換一間新的，所以不用寫還原 ----
+// rules 是 paper.js 給的：style 同事丟得多準（見 CASUAL）、tall 主角現在多高、hit(b, 誰) 打中人（主角是 null）、missed(b, 是不是被家具擋住)。hit 還會收到飛的方向
+function place(p, x, z) {                                     // 直接放到那裡
+  if (p.rag) dropRagdoll(p);
+  if (p.mate) { p.mate.mate = null; p.mate = null; }
+  p.x = x; p.z = z; p.sitting = p.mug = p.pending = p.lost = false; p.path.length = p.step = p.windup = 0; p.off.set(0, 0.7, 0);
+  Object.assign(p.goal, { x, z, act: 'wait' });
+  p.body.setTranslation({ x, y: 0, z }, true);
+  setState(p, 'idle', rand(2, 6));
+}
+function enclose(rules, { x, z }) {                           // (x, z)：主角在哪
+  war = rules; px = x; pz = z;
+  makeBalls(WAD.count, WAD.radius);
+  for (const { rec, q } of doors.map(d => (d.rec.exit && (d.open = 0), d))) {
+    if (rec.exit) { rec.mesh.position.copy(rec.home); rec.mesh.quaternion.copy(q); rec.locked = true; }   // 門可能剛好開著：先放回門框再鎖，不然永遠停在開著的位置
+    else if (!rec.locked) for (let i = 0; i < rec.body.numColliders(); i++) rec.body.collider(i).setEnabled(false);   // 裡面的門一直開著，看不見的門板不要擋到紙屑和倒地的人
+  }
+  refresh();
+  const zone = new Uint8Array(N), was = inside.slice(), near = (x, z) => { const i = nearFree(x, z); return i >= 0 && !!zone[i]; };
+  flood(nearFree(x, z), map, N, i => { zone[i] = 1; });       // 從主角腳下走得到的地方。隔屏和玻璃底下不算
+  const outside = people.filter(p => !near(p.x, p.z)), lost = people.filter(p => p.state === 'go' && !near(p.goal.x, p.goal.z)), keep = (list, test) => list.splice(0, list.length, ...list.filter(test));
+  keep(SPOTS, s => near(s[0], s[1])); keep(CORNERS, s => near(s[0], s[1])); keep(desks, s => near(s.x, s.z));
+  for (let i = 0; i < N; i++) { inside[i] = zone[i]; if (!zone[i]) { walls[i] = WALL; reached[i] = 0; } }
+  for (let n = 0; n < 2; n++) for (let i = W + 1, seen = inside.slice(); i < N - W - 1; i++) {   // 牆邊、隔屏底下還算在裡面，倒在那裡的人才不會被當成跑出去
+    if (seen[i] && (!n || was[i] === 1)) for (const j of [i - 1, i + 1, i - W, i + W, i - W - 1, i - W + 1, i + W - 1, i + W + 1]) if (!inside[j]) inside[j] = 2;
+  }
+  refresh();
+  for (const p of people) if (p.seat && !desks.includes(p.seat)) { p.seat.owner = null; p.seat = null; }
+  for (const p of outside) {                                  // 在另一間、走道上的人搬進來，離主角遠一點
+    let c = cellAt(LOBBY[0], LOBBY[1]);
+    for (let n = 0; n < 80; n++) { c = open[Math.random() * openCount | 0]; if (Math.hypot(cellX(c) - x, cellZ(c) - z) > 4 && !taken(cellX(c), cellZ(c), p)) break; }
+    place(p, cellX(c), cellZ(c));
+  }
+  for (const p of lost) if (!outside.includes(p)) backToWork(p);
+}
+function flinch(p, x, z, time) {                              // 被丟中沒倒：往 (x, z) 晃幾步，正要丟的那顆丟不出來
+  p.push.set(x, 0, z).setLength(1.4); p.sitting = p.mug = p.pending = false; p.windup = 0;
+  setState(p, 'stumble', time);
+}
+function floor(p, vx, vy, vz) { p.ko = true; knock(p, vx, vy, vz, rand(4, 8)); }   // 倒地，躺到 rise()
+function rise() { for (const p of people) if (p.ko) { p.ko = false; if (p.rag && p.state === 'down') p.until = p.t + rand(0, 0.5); } }   // 還在飛的，落地之後自己會站起來
+
 // ---- 給 weapons.js 用：抓起來、噴滅火器 ----
 // 抓著的時候是布偶：身體拉到主角頭上橫躺，手腳自己甩
 // seek：面前 reach 公尺內最近的一個，cone 是最多偏多少（cos），side 越大越偏好正前方，keep 是上次挑的（差不多近就不換），low 是躺著的要排多後面，sees 是另外要通過的檢查。aimed：sight 這條線（從鏡頭穿過準星）指著的那一個
@@ -1285,14 +1430,14 @@ function seek({ origin, facing, reach, cone = 0.4, side = 0, keep = null, low = 
   }
   return p;
 }
-function aimed({ sight: { origin: o, direction: d }, origin, reach }) {
+function aimed({ sight: { origin: o, direction: d }, origin, reach, sees = () => true }) {
   let who = null, near = Infinity;
   const touch = (x, y, z, r) => {                             // 線有沒有穿過這顆球，回傳多遠
     const t = (x - o.x) * d.x + (y - o.y) * d.y + (z - o.z) * d.z;
     return Math.hypot(o.x + d.x * t - x, o.y + d.y * t - y, o.z + d.z * t - z) < r ? t - r : Infinity;
   };
   for (const p of people) {
-    if (Math.hypot(p.x - origin.x, p.z - origin.z) > reach) continue;
+    if (Math.hypot(p.x - origin.x, p.z - origin.z) > reach || !sees(p)) continue;
     let t = Infinity;
     if (p.rag) for (const { body } of p.rag.parts) { const c = body.translation(); t = Math.min(t, touch(c.x, c.y, c.z, 0.2)); }
     else for (let y = 0.15, top = p.at[HEAD].y + 0.2; y < top; y += 0.2) t = Math.min(t, touch(p.x, y, p.z, 0.27));
@@ -1337,6 +1482,8 @@ return {
   // 收拾（cleanup.js）用的
   big, slim, drops, volley, send, release, lob, say, yell, litter, walled, taken, wander,
   calm: p => !!CALM[p.state], busy: p => !!BUSY[p.state],
+  // 紙屑大戰（paper.js）用的
+  enclose, place, flinch, floor, rise, launch, thrown, sightline, indoors, emit, open: () => open.subarray(0, openCount),
   refresh() { dirty = true; },                                // 家具放回去了，路線圖要重算
   // 地圖：一格多大、格子編號和座標互換、牆、開場時的地圖、走得到的格子
   grid: { CELL, W, D, N, cellAt, cellX, cellZ, walls, planned, reached, WALL },

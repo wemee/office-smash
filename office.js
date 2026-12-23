@@ -187,22 +187,22 @@ const rect = (x1, z1, x2, z2) => [[x1, z1], [x2, z1], [x2, z2], [x1, z2]];
 
 // ---- 可以打飛的東西 ----
 // parts：[x, y底部, z, 寬, 高, 深, 顏色]，相對於物件原點。hull：碰撞用的簡化外形，省略就用 parts。
-function prop(x, y, z, parts, { rot = 0, mass = 10, anchored = false, opacity = 1, hull = parts, kind = 'plastic', fx = [], locked = false } = {}) {
+function prop(x, y, z, parts, { rot = 0, mass = 10, anchored = false, opacity = 1, hull = parts, kind = 'plastic', fx = [], locked = false, exit = false } = {}) {
   const m = new THREE.Mesh(boxes(parts), propMat(opacity));
   m.position.set(x, y, z);
   m.rotation.y = rot;
   m.castShadow = opacity === 1 && hull.some(p => Math.max(p[3], p[4], p[5]) > 0.12);   // 太小的東西不投影，省效能
   m.receiveShadow = true;
   scene.add(m);
-  onProp({ mesh: m, parts, hull, mass, anchored, opacity, kind, fx, locked });
+  onProp({ mesh: m, parts, hull, mass, anchored, opacity, kind, fx, locked, exit });
 }
 const thing = (x, y, z, w, h, d, color, opts) => prop(x, y, z, [[0, 0, 0, w, h, d, color]], opts);
 const cuboid = (w, h, d) => [[0, 0, 0, w, h, d]];
-function pane(x1, z1, x2, z2, color, { y = 0, h = H, t = 0.05, opacity = 1, mass = 12, max = 1.3, kind = 'glass', fx = [], locked = false } = {}) {   // 立著的薄片，太長就切成幾片。locked：鎖住的門，走近不會開，打爛才能走
+function pane(x1, z1, x2, z2, color, { y = 0, h = H, t = 0.05, opacity = 1, mass = 12, max = 1.3, kind = 'glass', fx = [], locked = false, exit = false } = {}) {   // 立著的薄片，太長就切成幾片。locked：鎖住的門，走近不會開，打爛才能走。exit：通到外面的門，紙屑大戰時會鎖起來
   const l = line(x1, z1, x2, z2), n = Math.ceil(l.len / max);
   for (let i = 0; i < n; i++) {
     const k = (i + 0.5) / n;
-    thing(x1 + (x2 - x1) * k, y, z1 + (z2 - z1) * k, l.len / n - 0.01, h, t, color, { rot: l.rot, mass, opacity, anchored: true, kind, fx, locked });
+    thing(x1 + (x2 - x1) * k, y, z1 + (z2 - z1) * k, l.len / n - 0.01, h, t, color, { rot: l.rot, mass, opacity, anchored: true, kind, fx, locked, exit });
   }
 }
 const board = { kind: 'wood', fx: ['dust'] };                 // 白板、隔屏、木門
@@ -450,7 +450,7 @@ put(backpack(), -2.1, 0, 3.48); put(bigPlant(), -1.4, 0, 3.42); put(extinguisher
 pane(-2.8, 3.62, -2.4, 3.62, 0x34506e, { y: 0.72, h: 0.5, t: 0.015, mass: 0.6, kind: 'paper', fx: ['paper'] });   // 海報
 
 // ---- 大門、玄關、草皮牆 ----
-pane(1.97, -5, 2.6, -5, C.glass, { t: 0.07, opacity: 0.6, mass: 16 });   // 兩扇玻璃門，總寬約 1.27 公尺。只開左邊這扇
+pane(1.97, -5, 2.6, -5, C.glass, { t: 0.07, opacity: 0.6, mass: 16, exit: true });   // 兩扇玻璃門，總寬約 1.27 公尺。只開左邊這扇
 pane(2.6, -5, 3.23, -5, C.glass, { t: 0.07, opacity: 0.6, mass: 16, locked: true });   // 右邊這扇平常鎖著
 wall(3.33, -5, 7, -5);
 wall(2.02, -0.4, 3.7, -0.4);
@@ -489,7 +489,7 @@ stack(6.6, -4.65, 0, carton(0.44, 0.4, 0.4), carton(0.4, 0.34, 0.36), carton(0.3
 wall(7, -5, 7, 0);
 wall(7, -4.8, 11.2, -4.8);
 wall(11.2, -3.62, 11.2, 0);
-pane(11.2, -4.62, 11.2, -3.7, 0xa9aca8, { t: 0.07, mass: 16, kind: 'metal' });   // 鐵門，通外面的陽台
+pane(11.2, -4.62, 11.2, -3.7, 0xa9aca8, { t: 0.07, mass: 16, kind: 'metal', exit: true });   // 鐵門，通外面的陽台
 wall(8.09, 0, 11.2, 0);
 pane(7.16, 0, 8.02, 0, 0x33393f, { opacity: 0.85, mass: 16 });
 for (const z of [-3.1, -1.6]) panel(11.2, z, 11.2, z + 1.1, C.sky, { y: 0.6, h: H - 0.58, t: T + 0.04 });
@@ -552,7 +552,7 @@ put(snack(), 6.77, 0.605, 0.36); put(pot(), 6.97, 0.605, 0.36);
 // ---- 行政區 ----
 wall(8.6, 0, 8.6, 0.19);
 wall(8.6, 1.31, 8.6, 5.1);
-pane(8.6, 0.26, 8.6, 1.24, 0xa9794a, { t: 0.07, mass: 16, ...board });   // 木門，通外面的陽台
+pane(8.6, 0.26, 8.6, 1.24, 0xa9794a, { t: 0.07, mass: 16, exit: true, ...board });   // 木門，通外面的陽台
 panel(8.6, 1.7, 8.6, 3.35, C.sky, { y: 0.6, h: H - 0.58, t: T + 0.04 });
 wall(6.6, 5.1, 8.6, 5.1);
 for (const z of [1.8, 3.7]) {                                     // 兩張桌子一前一後，都面向分析三那面牆

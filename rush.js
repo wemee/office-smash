@@ -4,6 +4,7 @@
 // 流程：arm() 備好一局 → 玩家第一次動時 begin() 開始倒數 → onEvent() 得分 → step() 時間到會回傳 true → finish() 結算
 //        這一局不算了就 cancel()。分數只看 onEvent 收到什麼，不管是誰打的，所以連鎖反應砸壞的也算
 //
+// 結算卡片紙屑大戰也用：paper.js 直接叫 show()
 // menu：結算卡片放在哪個元素裡｜project({ x, y, z })：在畫面上的哪裡 [左, 上]，看不到就回傳 null｜onAgain：按了「再玩一局」
 function createRush({ menu, project, onAgain }) {
 
@@ -160,16 +161,20 @@ const again = el(result, 'button', '', '再玩一局');
 again.onclick = onAgain;
 function finish(destroyed) {                                  // destroyed：這一局最多毀到幾成（0～1），同事會收拾，所以不是結束那一刻的
   const best = loadBest(), old = best[hands], fresh = score > old;
-  state = 'over'; draw();
   if (fresh) best[hands] = score;
-  const stored = !fresh || saveBest(best);
-  mode.textContent = `衝分 ${TUNE.time} 秒・${HANDS[hands]}`;
-  total.textContent = nice(score);
+  show({ mode: `衝分 ${TUNE.time} 秒・${HANDS[hands]}`, total: nice(score), fresh, stored: !fresh || saveBest(best),
+    best: fresh ? old ? `之前最高 ${nice(old)}` : '' : `${HANDS[hands]}最高分 ${nice(old)}`,
+    facts: [['砸壞', `${broken} 件`], ['打中同事', `${people} 次`], ['最長連續', `${longest} 次`], ['辦公室毀損', `${Math.round(destroyed * 100)}%`]] });
+}
+function show(card) {                                         // 填好卡片、打開。fresh：是不是新紀錄，stored：紀錄有沒有存起來
+  state = 'over'; draw();
+  mode.textContent = card.mode;
+  total.textContent = card.total;
   record.replaceChildren();
-  if (fresh) el(record, 'b', '', '新紀錄！');
-  record.append(fresh ? old ? `之前最高 ${nice(old)}` : '' : `${HANDS[hands]}最高分 ${nice(old)}`, stored ? '' : '（瀏覽器不給存）');
+  if (card.fresh) el(record, 'b', '', '新紀錄！');
+  record.append(card.best, card.stored ? '' : '（瀏覽器不給存）');
   facts.replaceChildren();
-  for (const [name, value] of [['砸壞', `${broken} 件`], ['打中同事', `${people} 次`], ['最長連續', `${longest} 次`], ['辦公室毀損', `${Math.round(destroyed * 100)}%`]]) {
+  for (const [name, value] of card.facts) {
     const item = el(facts, 'div');
     el(item, 'dt', '', name); el(item, 'dd', '', value);
   }
@@ -180,7 +185,7 @@ function finish(destroyed) {                                  // destroyed：這
 draw();
 
 return {
-  TUNE, arm, begin, cancel, step, onEvent, finish,
+  TUNE, arm, begin, cancel, step, onEvent, finish, show,
   get hands() { return hands; },
   get on() { return state === 'ready' || state === 'run'; },
   get over() { return state === 'over'; },

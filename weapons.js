@@ -684,7 +684,7 @@ let left = false, right = false, clicked = false, tapped = false, snatch = false
 const empty = () => !!(held || buddy) || current === 3 && fly.left > 0;       // 手上抓著東西、或滅火器飛出去的時候，先用拳頭
 const using = () => LIST[empty() ? 4 : current];
 function select(i) {
-  if (i === current || !LIST[i]) return;
+  if (i === current || !LIST[i] || paper) return;             // 紙屑大戰只能丟紙屑
   if ((held || buddy) && player) letGo(0);
   current = i; act = LIST[i]; swing = charging = -1; dive = pick = null; load = sprayTime = 0; clicked = tapped = snatch = false; wait = 0;
   turn = tail = -side * 1.25; pitch = -0.5; pop = 0;
@@ -726,9 +726,32 @@ function robot(dt, w, air, ctx) {
   }
   if (clicked || charging >= 0 && !right) wait = w.swingTime / rage.speed + PILOT.gap;
 }
+// ---- 紙屑大戰：只丟紙屑，揮打、蓄力、抓、噴、跳起來砸全部不跑。手上幾顆、怎麼飛在 paper.js ----
+const TOSS = { manual: 0.28, auto: 0.6 };                     // 兩顆至少隔幾秒。跳起來到最高點的那一顆不受這個限制
+let paper = null, reload = 0, tossed = false;                 // tossed：這一跳已經丟過了
+const wad = new THREE.Mesh(new THREE.IcosahedronGeometry(0.11, 0), new THREE.MeshStandardMaterial({ color: 0xfbfaf5, roughness: 0.95, flatShading: true }));
+wad.position.set(0, -0.68, 0); wad.visible = false; arms[0].pivot.add(wad);   // 手上拿著一顆：還有沒有得丟，看這裡就知道
+function stepPaper(dt, ctx) {
+  const { air, rising, ready } = ctx, asked = pilot ? ctx.slam : left || right || clicked || tapped || snatch, origin = player.translation(), reach = paper.reach();
+  reload -= dt;
+  if (!air) tossed = false;
+  if (asked && !pilot) paper.stand();
+  foe = sight ? targets[0].aimed({ sight, origin, reach, sees: p => !p.rag })?.who ?? null : targets[0].seek({ origin, facing, reach, cone: pilot ? -2 : AUTO.cone, side: pilot ? 0 : 0.5, keep: foe, sees: paper.target });
+  const top = air && !tossed;                                 // 跳起來：等到最高點才丟，不然等於從地上丟
+  if (paper.live && (asked && (top ? !rising : !pilot && reload <= 0) || pilot && ready && !asked && !air && foe && paper.ammo && !paper.hiding && reload <= 0)) {
+    if (top) tossed = true; else reload = TOSS[pilot ? 'auto' : 'manual'];
+    clicked = tapped = snatch = ctx.slam = false;
+    if (foe && !sight) turnTowards(foe.x, foe.z);
+    side = -1;                                                // 一律用拿著紙屑的那隻手丟
+    if (paper.fling(foe, sight ? aim : null, !sight)) play('throw');
+    flail();
+  }
+  if (swing >= 0 && (swing += dt) >= act.swingTime) swing = -1;
+}
 function flail() { act = LIST[4]; swing = 0; done = true; side = -side; swish(0.6); }     // 只有動作，不會打到東西：抓空、丟東西
 function step(dt, ctx) {
   ({ player, facing, aim = null, sight = null, auto = false, pilot = false, targets = [], boost: rage = rage } = ctx);
+  if (paper) return stepPaper(dt, ctx);
   const w = using(), fast = dt * rage.speed, air = !!ctx.air;
   if (pilot) robot(dt, w, air, ctx);
   if (air && !dive && !held && !buddy && (swing < 0 || done) && (charging >= 0 ? clicked || !right : clicked || left && w.kind !== 'spray')) startDive(w, clamp(charging / CHARGE.time));   // 在空中出手
@@ -865,6 +888,7 @@ function pose(dt) {                                           // dt：停頓時�
   if (glow.visible) { glow.position.z = w.kind === 'slam' ? 1.55 : 1.2; glow.scale.setScalar(0.5 + 1.3 * flash); glow.material.opacity = 0.75 * flash; }
   if (glowing[current].lit || c) { for (const m of glowing[current]) m.emissive.setRGB(0.85 * flash, 0.32 * flash, 0.02 * flash); glowing[current].lit = c > 0; }
 
+  wad.visible = !!paper?.ammo && !(swinging && swing > act.hitAt * 0.5);
   drawLit(); drawFoe();
   if (dive && !bare) drawTrail(true, pitch, tail, true, current === 1 ? 1.1 : 0.7, current === 1 ? 1.75 : 1.5);
   else if (w.kind === 'slam') drawTrail(swinging, pitch, tail, true, 1.1, 1.75);
@@ -875,10 +899,11 @@ function pose(dt) {                                           // dt：停頓時�
 }
 
 return {
-  list: LIST, rig, select, step, pose, litter,
+  list: LIST, rig, arms, select, step, pose, litter,
   next(n) { select((current + Math.sign(n) + LIST.length) % LIST.length); },
   press(button) { if (button === 0) left = clicked = true; else if (button === 2) right = tapped = true; },
   release(button) { if (button === 0) left = false; else if (button === 2) right = false; },
+  bare(rules) { select(4); paper = rules; },                  // 紙屑大戰開始：換成徒手，之後不能換。rules 是 paper.js 的 api
   snatch() { snatch = true; },                                // 抓起來；手上已經有東西就丟出去
   cancel() { left = right = clicked = tapped = snatch = false; charging = -1; sprayTime = 0; dive = pick = foe = null; },        // 暫停、視窗失去焦點時叫
   get dive() { return dive; },                                // 跳躍攻擊進行到哪裡，沒有就是 null

@@ -395,6 +395,8 @@ const GADGETS = {
   extinguisher() { loop('spray', 0.6, 0.22 / slow ** 1.7); },
   throw() { sfx('swish', 0.55, 0.85, 0.05); if (every('heave', 0.3)) talk(16, 'heave', 0.35, 0, true); },
   slam() { hush('charge'); sfx('slam', 1.35, 1); duckMusic(0.2, 0.5); },
+  ouch() { sfx('slap', 0.7, 1.1); talk(16, 'hurt', 0.6, 0.03, true); },   // 紙屑大戰：主角被丟中、倒地
+  faint() { sfx('slap', 0.9, 0.9); sfx('slide', 0.5, 1, 0.1); sfx('thud', 0.9, 0.9, 0.45); talk(16, 'whoa', 0.8, 0.03, true); duckMusic(0.2, 1); },
   jump() { sfx('swish', 0.35, 1.3); if (every('heave', 0.35)) talk(16, 'heave', 0.22); },
   touchdown() { sfx('thud', 0.4, 1.15); },                              // 平常跳完落地
   dive() { hush('charge'); sfx('heavy', 0.9, 1.7); sfx('swish', 0.6, 0.7); if (every('heave', 0.3)) talk(16, 'heave', 0.45, 0, true); },   // 在空中往下砸

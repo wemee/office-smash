@@ -132,7 +132,7 @@
   <div id="card"><h1>辦公室亂砸</h1>
     <div id="modes">
       <div class="hands"><span>操作</span><button data-hands="manual">手動</button><button data-hands="auto">自動攻擊</button></div>
-      <div><span>玩法</span><button data-play="vent">發洩</button><button data-play="rush">衝分</button></div>
+      <div><span>玩法</span><button data-play="vent">發洩</button><button data-play="rush">衝分</button><button data-play="paper">紙屑大戰</button></div>
       <div><span>主角</span><button data-hero="man">男</button><button data-hero="woman">女</button></div>
     </div>
     <p id="cue"></p><p id="ways"></p><button id="setup">操作設定</button>
@@ -151,6 +151,7 @@
 <script src="chaos.js"></script>
 <script src="rush.js"></script>
 <script src="cleanup.js"></script>
+<script src="paper.js"></script>
 <script src="sound-data.js"></script>
 <script src="sound.js"></script>
 <script src="voices.js"></script>
@@ -158,7 +159,7 @@
 import * as THREE from 'three';
 import RAPIER from 'rapier';
 
-// ---- 手感：想調整先改這裡（武器在 weapons.js 的 LIST，同事在 people.js 的 TUNE，怒氣和連鎖反應在 chaos.js 的 TUNE） ----
+// ---- 手感：想調整先改這裡（武器在 weapons.js 的 LIST，同事在 people.js 的 TUNE，怒氣和連鎖反應在 chaos.js 的 TUNE，紙屑大戰在 paper.js 的 TUNE 和 WAVES） ----
 const TUNE = {
   speed: 4.5,               // 走路速度（公尺／秒）
   jump: 1,                  // 跳多高（公尺），桌子是 0.73
@@ -318,25 +319,27 @@ resize();
 let freeze = 0, trauma = 0, sink = 0, sinkV = 0, punch = 0, slowLeft = 0, slowWait = 0, pace = 1, brace = 0;
 const kick = new THREE.Vector3(), facing = new THREE.Vector3(0, 0, 1);
 let buzzed = 0;
-function buzz() {                                             // 手機震一下，只有 Android 有，iPhone 的網頁不支援
+function buzz(time = 15) {                                    // 手機震一下，只有 Android 有，iPhone 的網頁不支援
   const now = performance.now();
   if (!phone || now - buzzed < 150) return;
   buzzed = now;
-  navigator.vibrate?.(15);
+  navigator.vibrate?.(time);
 }
 
-// ---- 兩個選項：操作（手動、自動攻擊）和玩法（發洩、衝分）。手機只有自動攻擊，不看也不改存起來的那個；玩法預設衝分 ----
+// ---- 兩個選項：操作（手動、自動攻擊）和玩法（發洩、衝分、紙屑大戰）。手機只有自動攻擊，不看也不改存起來的那個；玩法預設衝分 ----
 const recall = (key, options, usual) => { try { const v = localStorage.getItem(key); return options.includes(v) ? v : usual; } catch { return usual; } };
-let hands = phone ? 'auto' : recall('office-hands', ['manual', 'auto'], 'manual'), goal = recall('office-play', ['vent', 'rush'], phone ? 'rush' : 'vent'), role = recall('office-hero', ['man', 'woman'], 'man');
+let hands = phone ? 'auto' : recall('office-hands', ['manual', 'auto'], 'manual'), goal = recall('office-play', ['vent', 'rush', 'paper'], phone ? 'rush' : 'vent'), role = recall('office-hero', ['man', 'woman'], 'man');
 let pilot = hands === 'auto', acted = false;                  // pilot：自動攻擊｜acted：這間辦公室動過了沒
 const spot = new THREE.Vector3();
-const rush = createRush({ menu: document.getElementById('menu'), onAgain: () => location.reload(),
-  project({ x, y, z }) { spot.set(x, y, z).project(camera); return Math.abs(spot.x) < 1 && Math.abs(spot.y) < 1 && spot.z < 1 ? [(spot.x + 1) / 2 * view.w, (1 - spot.y) / 2 * view.h] : null; } });
+let paper = null;                                             // 紙屑大戰，要等武器建好，見下面
+const project = ({ x, y, z }) => { spot.set(x, y, z).project(camera); return Math.abs(spot.x) < 1 && Math.abs(spot.y) < 1 && spot.z < 1 ? [(spot.x + 1) / 2 * view.w, (1 - spot.y) / 2 * view.h] : null; };
+const rush = createRush({ menu: document.getElementById('menu'), onAgain: () => location.reload(), project });
 
 function onEvent(ev) {                                        // 每個打中、碎掉、落地，包括同事的（kind 是 person）
   effects.play(ev);
   if (ev.kind !== 'person') sound.play(ev);                   // 同事的聲音在 voices.js
   voices.play(ev);
+  if (paper?.on) return;                                      // 紙屑大戰：不然怒氣會滿、旁邊的人會嚇跑、地上的紙屑會被掃掉
   people.react(ev);
   chaos.onEvent(ev);
   rush.onEvent(ev);
@@ -361,6 +364,14 @@ const weapons = createWeapons({ THREE, RAPIER, world, scene, breaking, on: onEve
   } });
 hero.add(weapons.rig);
 const cleanup = createCleanup({ THREE, scene, solids, boxes, propMat, breaking, people, weapons, effects, chaos, rush, cue: ev => voices.play(ev) });   // 同事收拾
+paper = createPaper({ THREE, scene, player, facing, people, breaking, weapons, phone, project, show: rush.show, tip: showTip, on: onEvent, cue: ev => voices.play(ev),
+  jolt({ x, z }, hard) {                                      // 主角被紙屑丟中：鏡頭晃、往球飛的方向推，人也被推一步。2 是最後一下，加上慢動作
+    const d = Math.hypot(x, z) || 1;
+    trauma += 0.75 * hard; punch = Math.max(punch, 0.5 * hard);
+    kick.set(x / d * 0.32, 0, z / d * 0.32); vel.x += x / d * 3; vel.z += z / d * 3;
+    if (hard > 1) { slowLeft = 0.55; slowWait = TUNE.slowEvery; }
+    buzz(hard > 1 ? 120 : 45);
+  } });
 
 // ---- 操作：動作和預設的鍵 ----
 // 要加新動作，在這張表多一行就好：設定畫面、改鍵、存檔都會自動跟上。
@@ -446,7 +457,10 @@ function applyMute() {
   voices.setMusic(!noMusic);
   writeHint();
 }
-const GUIDE = [['左邊滑動', '走路', '（靠近就會自己打）'], ['放開', '蓄力重擊'], ['點右邊', '跳起來砸'], ['右邊那排', '換武器']];   // 手機的說明，玩的時候和選單上都用這一份
+const GUIDES = {                                              // 手機的說明，玩的時候和選單上都用這一份
+  smash: [['左邊滑動', '走路', '（靠近就會自己打）'], ['放開', '蓄力重擊'], ['點右邊', '跳起來砸'], ['右邊那排', '換武器']],
+  paper: [['左邊滑動', '走路', '（靠近就會自己丟）'], ['點右邊', '跳起來丟'], ['停在桌邊', '躲'], ['事務機', '補紙屑']],
+}, guide = () => GUIDES[goal === 'paper' ? 'paper' : 'smash'];
 function writeHint() {                                        // 第一行是玩的時候要用的，大而顯眼；第二行是其他設定
   const move = ['up', 'left', 'down', 'right'].map(id => keyName(binds[id])), arms = weapons.list.map((_, i) => binds[`weapon${i + 1}`]), line = (name, items) => {
     const row = document.createElement('div');
@@ -461,10 +475,11 @@ function writeHint() {                                        // 第一行是玩
     }
     return row;
   };
-  if (phone) { byId('mute').textContent = muted ? '開聲音' : '靜音'; byId('music').textContent = `${noMusic ? '開' : '關'}音樂`; return hint.replaceChildren(line('main', GUIDE)); }
+  if (phone) { byId('mute').textContent = muted ? '開聲音' : '靜音'; byId('music').textContent = `${noMusic ? '開' : '關'}音樂`; return hint.replaceChildren(line('main', guide())); }
   const walk = move.join(move.every(k => k.length === 1) ? '' : ' '), swap = [arms.every((code, i) => code === `Digit${i + 1}`) ? `1～${arms.length}` : arms.filter(Boolean).map(keyName).join(' '), '換武器'];
   hint.replaceChildren(
-    line('main', pilot ? [[walk, '移動', '（靠近就會自己打）'], ['站著不動', '蓄力重擊'], ['{jump}', '跳起來砸'], swap]
+    line('main', goal === 'paper' ? [[walk, '移動', pilot ? '（靠近就會自己丟）' : ''], ...pilot ? [['{jump}', '跳起來丟']] : [['{attack}', '丟紙屑', '（按住連丟）'], ['{jump}', '跳', '（在空中丟得更遠）']], ['停在桌邊', '躲'], ['事務機', '補紙屑']]
+      : pilot ? [[walk, '移動', '（靠近就會自己打）'], ['站著不動', '蓄力重擊'], ['{jump}', '跳起來砸'], swap]
       : [[walk, '移動'], ['{attack}', '攻擊'], ['{charge}', '蓄力'], ['{jump}', '跳躍', '（空中攻擊更重）'], ['{grab}', '抓起來', '（再按一次丟出去）'], swap]),
     line('more', [['{music}', `${noMusic ? '開' : '關'}音樂`], ['{mute}', muted ? '開聲音' : '靜音'], ['按住 {reset}', '重來'], ['{help}', '說明'], ['Esc', '暫停']]));
 }
@@ -492,7 +507,7 @@ tip.id = 'tip'; tip.className = 'off';
 byId('hud').append(tip);
 if (phone) { document.body.append(bar); byId('hud').append(hint); }   // 手機的武器排在右邊緣，說明放在怒氣條上面
 let shown = -1, holding = false, tipText = '', tipTimer = 0, told = '';   // told：上次說明的是哪一種操作
-const usage = () => weapons.list[weapons.current][pilot ? 'auto' : 'tip'];
+const usage = () => goal === 'paper' ? pilot ? '靠近就會自己丟，地上的紙屑走過去就撿得到' : '丟中幾次就倒地，地上的紙屑走過去就撿得到' : weapons.list[weapons.current][pilot ? 'auto' : 'tip'];
 function showTip(text, seconds) {                             // 沒給秒數就一直留著
   tip.textContent = say(tipText = text);
   tip.classList.remove('off');
@@ -526,10 +541,10 @@ addEventListener('resize', () => moveCross(cross.x, cross.y));
 const locked = () => document.pointerLockElement === canvas, askLock = fail => { try { canvas.requestPointerLock()?.catch?.(fail); } catch { fail(); } };   // 沒有這個功能的瀏覽器會直接丟錯
 const cueText = text => {
   byId('cue').textContent = text;
-  byId('ways').textContent = phone ? GUIDE.map(([key, text, extra = '']) => `${key}＝${text}${extra}`).join('　') : pilot ? `靠近就會自己打，你只管走路和跳。按 Enter 或直接走也能${started ? '繼續' : '開始'}` : keysAim ? '用滑鼠玩：點一下畫面' : `沒有滑鼠也能玩：按 Enter（${keyName(binds.keyAttack)} 攻擊　${keyName(binds.keyCharge)} 蓄力　${keyName(binds.keyGrab)} 抓）`;
+  byId('ways').textContent = phone ? guide().map(([key, text, extra = '']) => `${key}＝${text}${extra}`).join('　') : pilot ? `靠近就會自己${goal === 'paper' ? '丟' : '打'}，你只管走路和跳。按 Enter 或直接走也能${started ? '繼續' : '開始'}` : keysAim ? '用滑鼠玩：點一下畫面' : goal === 'paper' ? `沒有滑鼠也能玩：按 Enter（${keyName(binds.keyAttack)} 丟紙屑）` : `沒有滑鼠也能玩：按 Enter（${keyName(binds.keyAttack)} 攻擊　${keyName(binds.keyCharge)} 蓄力　${keyName(binds.keyGrab)} 抓）`;
 };
-// 要換一間新辦公室才公平：砸過了才切到衝分、衝分打到一半換操作方式
-const stale = () => goal === 'rush' && acted && !(rush.on && rush.hands === hands);
+// 要換一間新辦公室才公平：砸過了才切到衝分或紙屑大戰、打到一半換操作方式。紙屑大戰的辦公室鎖了門、東西打不壞，切到別的玩法也要換
+const stale = () => { const game = { rush, paper }[goal]; return acted && !!game && !(game.on && game.hands === hands) || goal !== 'paper' && paper.used; };
 const cueNow = () => cueText((keysAim && !pilot ? '按 Enter ' : '點一下') + (stale() ? '換一間新辦公室，開始新的一局' : !started ? '開始' : rush.on && goal === 'vent' ? '繼續砸，這局不計分' : '繼續'));
 function enter(byKeys) {                                      // 在選單按了開始或繼續
   if (stale()) return location.reload();
@@ -548,8 +563,9 @@ function choose(key, value) {
   } else if (key === 'play') goal = value;
   else role = value;
   locks.visible = role === 'woman'; voices.setHero(role);
-  document.body.classList.toggle('rush', goal === 'rush');
+  document.body.classList.toggle('rush', goal === 'rush'); document.body.classList.toggle('paper', goal === 'paper');
   for (const b of picks) b.setAttribute('aria-pressed', [hands, goal, role].includes(Object.values(b.dataset)[0]));
+  if (key === 'play') { tip.classList.add('off'); tip.textContent = say(tipText = usage()); }
   writeHint(); cueNow();
 }
 for (const b of picks) b.onclick = () => {
@@ -587,6 +603,7 @@ function play() {
   if (told !== hands) showTip(usage(), 6);
   told = hands;
   if (goal === 'rush') rush.arm(hands); else rush.cancel();
+  if (goal === 'paper') paper.arm(hands); else paper.cancel();
   playing = started = true;
   byId('install').hidden = true;                              // 只在開始畫面出現
   applyMute();
@@ -601,8 +618,8 @@ function pause() {
   showHint(0);
   applyMute();
 }
-function finish() {                                           // 衝分時間到：停在這一刻，出現結算
-  rush.finish(chaos.peak);
+function finish() {                                           // 衝分時間到、紙屑大戰倒地：停在這一刻，出現結算
+  if (paper.on) paper.finish(); else rush.finish(chaos.peak);
   pause();
   byId('card').hidden = true;
   document.body.classList.add('over');
@@ -613,7 +630,7 @@ document.addEventListener('pointerlockerror', () => failed?.());
 // ---- 按鍵 ----
 const pressed = new Set(), actionOf = code => ACTIONS.find(a => binds[a.id] === code);
 const MOVES = new Set(['up', 'left', 'down', 'right']), STRIKES = new Set(['jump', ...Object.keys(AIMS), 'grab']);
-function act() { acted = arsenal.ready = true; rush.begin(); }   // 玩家動了：衝分開始倒數，自動攻擊也才開始打
+function act() { acted = arsenal.ready = true; rush.begin(); paper.begin(); }   // 玩家動了：衝分開始倒數、紙屑大戰開始第 1 波，自動攻擊也才開始打
 function slam() {                                             // 自動攻擊時，跳躍、攻擊、蓄力、抓和滑鼠都是「跳起來往下砸」；已經在空中就直接砸
   act();
   if (weapons.dive?.phase === 'rest') return;                 // 剛砸在地上，站不起來：這次不算
@@ -789,7 +806,7 @@ const gates = breaking.props.filter(p => p.locked).map(shut => {
 const slip = new THREE.Vector3();
 function slide({ x, z }) {                                    // 算出 slip：要往旁邊滑多快
   slip.set(0, 0, 0);
-  if (leap || air > TUNE.late) return;
+  if (paper.on || leap || air > TUNE.late) return;
   for (const { shut, open, aside, reach } of gates) {
     const dx = open.x - x, dz = open.z - z, side = dx * aside.x + dz * aside.z, ahead = dz * aside.x - dx * aside.z, into = want.z * aside.x - want.x * aside.z, fast = want.length();
     if (people.isDoor(shut) && side > 0 && side < reach && Math.abs(ahead) < 0.6 && into * ahead > 0 && Math.abs(into) > fast * 0.9) slip.copy(aside).multiplyScalar(Math.min(fast, side * 8));   // 越靠近越慢，不會滑過頭
@@ -798,7 +815,8 @@ function slide({ x, z }) {                                    // 算出 slip：�
 
 function update(dt) {
   // 移動。被打亂的雜物卡住超過 0.4 秒，就讓人從中擠過去；還在原位的家具、玻璃和門照樣會擋
-  const [right, down] = steer();
+  const [right, down] = paper.down ? [0, 0] : steer();         // 紙屑大戰被丟倒了：什麼都不能做
+  if (paper.down) jumpAsk = 0;
   want.set(right, 0, down);
   brace -= dt; jumpAsk -= dt; air += dt; climbWait -= dt;
   if (arsenal.moving = want.lengthSq() > 0) act();
@@ -825,7 +843,7 @@ function update(dt) {
   if (!want.lengthSq() || stuck > 0.75 || air || p.y > 0.3) stuck = 0;   // 在空中或站在桌上時不穿過去，不然會掉進桌子裡
   else if (stuck > 0.4 || got < asked * 0.25) stuck += dt;
   else stuck = 0;
-  if (pilot && stuck > TUNE.auto.blocked && climbWait <= 0 && ledge(p, want.clone().normalize())) { climbWait = TUNE.auto.retry; hop(TUNE.jump); gadget('jump'); arsenal.slam = false; }   // 只是跳上去，不出手
+  if (pilot && !paper.on && stuck > TUNE.auto.blocked && climbWait <= 0 && ledge(p, want.clone().normalize())) { climbWait = TUNE.auto.retry; hop(TUNE.jump); gadget('jump'); arsenal.slam = false; }   // 只是跳上去，不出手。紙屑大戰不跳：貼著桌子是要躲
   player.setNextKinematicTranslation({ x: p.x + m.x, y: p.y + m.y, z: p.z + m.z });
   const step = Math.floor(stride / Math.PI);
   stride += vel.length() * dt * 3.2;
@@ -836,9 +854,10 @@ function update(dt) {
   world.timestep = dt;
   world.step(breaking.eventQueue);
   breaking.step(dt);
+  paper.step(dt, { under, air: leap || air > TUNE.late, vel });   // 同事要去哪、要不要丟：排在他們動之前
   people.step(dt, player, weapons.fighting);                                   // 會刪剛體，一定要排在 breaking.step 後面
   chaos.step(dt, player);
-  cleanup.step(dt, player);                                    // 會放回和拿掉東西，也要排在 breaking.step 後面
+  if (!paper.on) cleanup.step(dt, player);                     // 會放回和拿掉東西，也要排在 breaking.step 後面
 }
 
 let clock = 0;
@@ -856,7 +875,8 @@ function animate(dt, gameDt) {                                // dt 是真實時
   camera.updateMatrixWorld();
   // 面向準星（要在加上晃動之前算，人才不會跟著抖）
   ray.setFromCamera(mouse, camera);
-  if (keysAim) turnByKeys(dt);
+  if (paper.down) heading.copy(facing);                       // 倒地時面向丟的人
+  else if (keysAim) turnByKeys(dt);
   else if (ray.ray.intersectPlane(aimPlane, aim)) {
     aimAt.copy(aim);
     // 站在桌上時，準星在身邊就改用跟人一樣高的平面算面向，不然會偏；指著遠處的東西時照舊
@@ -887,6 +907,7 @@ function animate(dt, gameDt) {                                // dt 是真實時
   punch *= Math.exp(-7 * dt);
   sinkV -= (sink * 420 + sinkV * 24) * dt; sink += sinkV * dt;
   hero.scale.set(1 + sink * 0.5, 1 - sink * 0.8, 1 + sink * 0.5);   // 落地時人也壓一下
+  paper.pose(dt, { hero, torso, legs, arms: weapons.arms, sole }); paper.drawDots(camera);
   const s = trauma * trauma * TUNE.shake * (pilot ? TUNE.auto.shake : 1);
   camera.position.x += wobble(0) * s + kick.x;
   camera.position.y += wobble(1) * s - sink;
@@ -938,7 +959,7 @@ let last = performance.now();
 renderer.setAnimationLoop(now => {
   const gap = now - last, real = Math.min(1 / 30, gap / 1000), dt = Math.max(1 / 240, real), begun = performance.now();   // 一格最多算 1/30 秒，遊戲和倒數都用這個上限
   last = now;
-  if (playing && rush.step(real)) finish();                   // 倒數用真實時間，停頓和慢動作都照走。低於 30 格時遊戲會變慢，倒數也跟著慢，一局玩到的份量才一樣
+  if (playing && (rush.step(real) || paper.ended)) finish();                   // 倒數用真實時間，停頓和慢動作都照走。低於 30 格時遊戲會變慢，倒數也跟著慢，一局玩到的份量才一樣
   if (started && !playing) { animate(0, 0); renderer.render(scene, camera); return; }   // 暫停。還沒開始的時候，辦公室照常上班
   if (phone && playing) ease(gap / 1000);
   slowWait -= dt;
@@ -961,7 +982,7 @@ renderer.setAnimationLoop(now => {
   renderer.render(scene, camera);
   gauge?.(gap, drawn - begun, performance.now() - drawn);
 });
-window.game = { weapons, people, chaos, rush, cleanup, voices, world, breaking, props: breaking.props, effects, sound, player, facing, renderer, camera, scene, view, stick, TUNE, controls: { start, play, pause, cross, get playing() { return playing; }, get locked() { return locked(); }, get keys() { return { ...binds }; } } };   // 在 Console 可以即時改 game.TUNE 試手感
+window.game = { weapons, people, chaos, rush, paper, cleanup, voices, world, breaking, props: breaking.props, effects, sound, player, facing, renderer, camera, scene, view, stick, TUNE, controls: { start, play, pause, cross, get playing() { return playing; }, get locked() { return locked(); }, get keys() { return { ...binds }; } } };   // 在 Console 可以即時改 game.TUNE 試手感
 </script>
 </body>
 </html>

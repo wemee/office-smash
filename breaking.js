@@ -6,6 +6,7 @@
 //        壞了   → 排進 doomed，每格最多碎幾個 → shatterProp()：換成一堆碎片
 // 碎片先是有物理的（live，最多 LIVE 塊），滿了就把最舊、已經停下來的變成純擺設（scrap），留在地上。
 // 收拾（cleanup.js 用）：每個物件開場時留一份原稿（first），restore() 照原稿放回原位；同一個 rec 一直用下去，不會換成新的。
+// 紙屑大戰：hold() 之後什麼都打不壞，重的東西也推不動
 // scraps：地上的碎片最多留幾塊，沒給就是 6000
 function createBreaking({ THREE, RAPIER, world, scene, groups, scraps, on = () => {} }) {
 const LIVE = 260, SCRAP = scraps ?? 6000;
@@ -246,6 +247,8 @@ function snap(p, vel, at) {                                    // 大塊的碎�
 
 // ---- 物件 ----
 const props = [], doomed = [];
+const HEAVY = 9;                                               // 超過幾公斤算重：紙屑大戰時固定不動，也擋得住人。椅子剛好 9 公斤，不算
+let sturdy = false;                                            // 紙屑大戰：東西都打不壞，見 hold()
 
 function addCollider(rec, { c, s }) {
   return world.createCollider(RAPIER.ColliderDesc.cuboid(s[0] / 2, s[1] / 2, s[2] / 2).setTranslation(c[0], c[1], c[2])
@@ -268,8 +271,8 @@ function embody(rec) {                                         // 照原稿做�
   rec.hp = rec.full; rec.wounds = 0; rec.owner = rec.doom = null; rec.broken = false;
   rec.body.userData = rec;
 }
-function add({ mesh, parts, hull = parts, mass, anchored = false, opacity = 1, kind = 'wood', fx = [], locked = false }) {
-  const rec = { mesh, body: null, mass, anchored, locked, awake: false, home: mesh.position.clone(), kind: KIND[kind] ? kind : 'wood', fx, hp: 0, full: 0, broken: false,
+function add({ mesh, parts, hull = parts, mass, anchored = false, opacity = 1, kind = 'wood', fx = [], locked = false, exit = false }) {
+  const rec = { mesh, body: null, mass, anchored, locked, exit, awake: false, home: mesh.position.clone(), kind: KIND[kind] ? kind : 'wood', fx, hp: 0, full: 0, broken: false,
     away: false, fresh: false,                                 // away：好好的，只是先收起來（這時 broken 也是 true）｜fresh：剛換新的，還沒壞過
     first: { geometry: mesh.geometry, turn: mesh.quaternion.clone(), parts, hull, anchored, box: { mid: vec(), half: vec() } },
     clear: opacity < 1, parts: null, density: mass / hull.reduce((v, p) => v + p[3] * p[4] * p[5], 0),
@@ -314,6 +317,7 @@ function wakeAround(rec) {                                     // 它離開或�
   for (const p of props) {
     if (p === rec || p.awake || apart(rec.box, p.box, 0.06)) continue;
     if (!p.anchored) { p.body.wakeUp(); continue; }
+    if (sturdy) continue;                                      // 掛著的東西不會因為旁邊的椅子被推走就掉下來
     const bottom = p.box.mid.y - p.box.half.y, onTop = Math.abs(bottom - mid.y - half.y) < 0.06;
     if (bottom > 0.15 && (onTop || !onWall(p.box))) free(p);
   }
@@ -417,7 +421,7 @@ function wound(rec, at, dir, amount) {
 
 // ---- 扣血與碎裂 ----
 function hurt(rec, amount, at, dir, strength, push) {          // 回傳 true = 這一下打壞了
-  if (rec.broken || rec.doom || amount <= 0) return false;
+  if (sturdy || rec.broken || rec.doom || amount <= 0) return false;
   rec.hp -= amount;
   if (rec.hp <= 0) { rec.doom = { at: vec().copy(at), dir: vec().copy(dir), strength, push }; doomed.push(rec); return true; }
   if (amount > 0.3 && rec.radius > 0.14) wound(rec, at, dir, amount);   // 太小的東西看不出來
@@ -446,6 +450,7 @@ const ball = new RAPIER.Ball(1), NO_TURN = { x: 0, y: 0, z: 0, w: 1 };
 const FULL = 5, GRAZE = 0.35;                                  // 一棒只有最近的幾樣吃滿傷害，其他的照樣飛出去，但多半還活著
 // most：最多推動幾樣（震波用），近的和重的優先；地上的碎片另外算，也是這個數量
 function strike({ origin, facing, side, power, reach, lift, most = Infinity, blocked = () => false }) {
+  if (sturdy) return { hits: 0, broken: 0, weight: 0 };
   ball.radius = reach;
   const center = { x: origin.x + facing.x * 0.9, y: origin.y - 0.1, z: origin.z + facing.z * 0.9 }, found = new Map();
   world.intersectionsWithShape(center, NO_TURN, ball, c => {   // 這裡只收集，查詢途中不能動剛體
@@ -501,6 +506,7 @@ function strike({ origin, facing, side, power, reach, lift, most = Infinity, blo
 
 // 震波掃過之後，外圈的小東西原地跳一下：不扣血，from～to 是離中心多遠，越遠跳得越低
 function rattle({ x, y = 0, z, from, to, speed, most = 24, blocked = () => false }) {
+  if (sturdy) return 0;
   const list = [];
   for (const o of props) {
     if (o.anchored || o.doom || o.mass > 4) continue;
@@ -641,6 +647,20 @@ function strayed(rec) {                                        // 離原位多�
   if (rec.first.anchored && rec.anchored) return [0, 0];
   return [rec.home.distanceTo(rec.mesh.position), rec.first.turn.angleTo(rec.mesh.quaternion)];
 }
+// 紙屑大戰：桌子、櫃子要當掩護，不會壞也不會被推走。輕的照樣推得動、會掉下桌。
+// 另外補上看不見的擋板，只擋紙屑：桌子底下補滿（不然滾進去撿不到），玻璃和鎖住的門加高到跟牆一樣（畫面上只有 1.3 公尺，牆的碰撞是 6 公尺）
+function hold() {
+  const TALL = 6, board = (rec, x, y, z, w, h, d) => world.createCollider(RAPIER.ColliderDesc.cuboid(w / 2, h / 2, d / 2).setTranslation(x, y + h / 2, z).setDensity(0).setCollisionGroups((2 << 16) | 8), rec.body);   // 掛在它自己的剛體上，打到的人才認得出是哪一件
+  sturdy = true;
+  for (const rec of props) {
+    const { box, home, mid, ext } = rec;
+    if (!rec.anchored && rec.mass > HEAVY) { rec.body.setBodyType(RAPIER.RigidBodyType.Fixed, false); rec.body.sleep(); }   // 不要動 anchored：收拾和地圖會以為它是牆上的東西
+    if (rec.exit || rec.locked || rec.anchored && rec.clear) { const top = mid.y + ext.y; board(rec, mid.x, top, mid.z, ext.x * 2, TALL - home.y - top, ext.z * 2); }
+    else if (rec.mass > HEAVY && box.mid.y - box.half.y < 0.3) {
+      for (const { c, s } of rec.parts) { const gap = home.y + c[1] - s[1] / 2; if (gap > 0.05 && s[0] > 0.3 && s[2] > 0.3) board(rec, c[0], -home.y, c[2], s[0], gap, s[2]); }
+    }
+  }
+}
 function litter(visit) {                                       // 每一塊地上的碎片問一次 visit(x, y, z, 顏色, 大小)，回傳 true 就清掉
   let n = 0;
   for (const p of scrap) if (visit(p.x, p.y, p.z, p.color, p.long)) discard(p); else scrap[n++] = p;
@@ -703,7 +723,8 @@ function step(dt) {
 }
 
 return {
-  props, add, strike, rattle, step, eventQueue, restore, stash, remove, strayed, litter, apart,
+  props, add, strike, rattle, step, eventQueue, restore, stash, remove, strayed, litter, apart, hold,
+  heavy: rec => rec.mass > HEAVY,
   smash(rec) { hurt(rec, 99, rec.box.mid, { x: 0, y: -1, z: 0 }, 0.6, 0.5); },   // 直接打爛
   // 還在原位的家具、玻璃和門會擋人；被打亂的和碎片不會（人卡住時用）。查詢途中剛體是鎖住的，位置要從 mesh 拿
   inPlace(collider) {
