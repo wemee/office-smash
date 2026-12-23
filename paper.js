@@ -377,7 +377,7 @@ function finish() {
   state = 'over'; draw();
   show({ mode: `紙屑大戰・${HANDS[hands]}`, total: `第 ${wave} 波`, fresh, stored,
     best: fresh ? old.wave ? `之前最高 ${name(old)}` : '' : `${HANDS[hands]}最高 ${name(old)}`,
-    facts: [['丟倒', `${kills} 人`], ['丟中', `${hits} 次`], ['命中率', `${throws ? Math.round(hits / throws * 100) : 0}%`], ['撐了', `${Math.floor(time / 60)} 分 ${Math.floor(time % 60)} 秒`]] });
+    facts: [['丟倒', `${kills} 人`], ['丟中', `${hits} 次`], ['命中率', `${throws ? Math.round(hits / throws * 100) : 0}%`], ['撐了', `${Math.floor(time / 60)}:${String(Math.floor(time % 60)).padStart(2, '0')}`]] });
 }
 draw();
 
