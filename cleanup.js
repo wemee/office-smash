@@ -23,7 +23,7 @@ const TUNE = {
   gap: [1.5, 1],            // 全部的人合起來，隔多久丟一顆紙屑
   range: [3, 7],            // 離主角多近到多遠才丟
   nerve: 3, shy: 2.5,       // 主角走到多近，收拾的人、丟紙屑的人會跑
-  rest: 4,                  // 工作被打斷之後，多久才有人接手
+  rest: 4, patience: 30,    // 工作被打斷之後，多久才有人接手。主角站在那裡不走、一直嚇跑人的區，每次加倍，最多等這麼久
   smashes: 3, rage: 20,     // 同一區第幾次被砸會發火、氣多久
   circle: [2, 3],           // 掃一圈多久
   tidy: 0.15, stock: 0.06,  // 扶正、換新，每件隔多久
@@ -43,7 +43,7 @@ const DOORWAYS = [[2.6, -3.9], [1.2, -9.9], [10.6, -4.1]];
 const { CELL, W, N, cellAt, cellX, cellZ, walls, planned, reached, WALL } = people.grid;
 const { big, slim } = people, crew = people.list.filter(p => !p.duo);
 const furious = [];                                           // 第三次被砸的區，等派工時挑人發火
-let clock = 0, px = 0, pz = 0, lastSmash = -99, made = 0, swept = 0, raged = 0;
+let clock = 0, px = 0, pz = 0, hx = 0, hz = 0, lastSmash = -99, made = 0, swept = 0, raged = 0;
 const mode = () => rush.on ? 1 : 0;
 for (const p of people.list) p.tired = p.sore = p.grudge = 0;  // tired：走不到，先別派｜sore：剛被打過，比較想丟紙屑｜grudge：發火到什麼時候
 
@@ -66,8 +66,8 @@ function wallBetween(ax, az, bx, bz) {                        // 開場時物理
 const REACH = 1.8, SPACING = 1.5, GRID = 2;                   // 一區多大、兩個大件離多近就算同一區、沒有大件的地方用幾公尺的格子
 const zones = [], items = breaking.props.slice(), bottom = rec => rec.first.box.mid.y - rec.first.box.half.y, top = rec => rec.first.box.mid.y + rec.first.box.half.y;
 function newZone(x, z) {
-  const zone = { id: zones.length, x, z, items: [], cells: [], mess: 0, broken: 0, need: 0, was: 0, last: -99, hold: 0, fails: 0, smashes: 0, mended: true,
-    sweeper: null, carrier: null, crate: null, worker: null };
+  const zone = { id: zones.length, x, z, items: [], cells: [], mess: 0, broken: 0, need: 0, was: 0, last: -99, hold: 0, fails: 0, scares: 0, smashes: 0, mended: true, struck: false,   // struck：收好之後，主角又來砸過
+        sweeper: null, carrier: null, crate: null, worker: null };
   zones.push(zone);
   return zone;
 }
@@ -80,7 +80,7 @@ for (const rec of items.filter(r => !r.first.anchored && r.mass >= 10 && bottom(
   const { x, z } = rec.first.box.mid;
   if (!nearestZone(zones, x, z, SPACING)) newZone(x, z);
 }
-const zoneOf = new Map(), under = new Map(), hubs = zones.length;
+const zoneOf = new Map(), under = new Map(), onTop = new Map(), hubs = zones.length;
 items.sort((a, b) => bottom(a) - bottom(b));                  // 由低到高：先桌子，再桌上的東西
 for (const rec of items) {
   const { mid } = rec.first.box, low = bottom(rec);
@@ -90,7 +90,7 @@ for (const rec of items) {
     const b = o.first.box;
     if (Math.abs(b.mid.x - mid.x) < b.half.x + 0.03 && Math.abs(b.mid.z - mid.z) < b.half.z + 0.03 && (!base || o.mass > base.mass)) base = o;
   }
-  if (base) under.set(rec, base);
+  if (base) { under.set(rec, base); if (!onTop.has(base)) onTop.set(base, []); onTop.get(base).push(rec); }
   const zone = base && zoneOf.get(base) || nearestZone(zones.slice(0, hubs), mid.x, mid.z, REACH) || nearestZone(zones.slice(hubs), mid.x, mid.z, GRID * 0.75) || newZone(mid.x, mid.z);
   zoneOf.set(rec, zone); zone.items.push(rec);
 }
@@ -127,22 +127,24 @@ const doorways = DOORWAYS.map(([x, z]) => ({ x, z, cells: walkable.filter(i => !
 // ---- 現在缺什麼 ----
 const { restore, stash, strayed, apart } = breaking;
 const dist = (a, b) => Math.hypot(a.x - b.x, a.z - b.z), hero = z => Math.hypot(z.x - px, z.z - pz);
+const drift = rec => rec.popping ? [0, 0] : strayed(rec);     // 正在跳回去的：剛體已經在原位了，只有畫面還在路上
 function need(rec) {                                          // 0 不用動、1 扶正、2 換新
   if (rec === weapons.holding || chaos.busy(rec)) return 0;   // 主角拿著、正在發瘋的先別碰
   if (rec.broken) return rec.away ? 1 : 2;
   if (rec.doom) return 0;
-  if (rec.wounds || rec.anchored !== rec.first.anchored || rec.hp < rec.full * 0.75) return 2;
+  if (rec.popping) return 0;
+  if (rec.wounds || chaos.spent(rec) || rec.anchored !== rec.first.anchored || rec.hp < rec.full * 0.75) return 2;
   if (rec.awake || rec.tries > 3) return 0;                   // 還在滾；放了好幾次都站不穩的就算了，等下次被打再說
-  const [far, tilt] = strayed(rec);
+  const [far, tilt] = drift(rec);
   return far > TUNE.moved || tilt > TUNE.tilted ? 1 : 0;
 }
 function settled(rec) {                                       // 可以在它上面放東西了
   if (rec.broken) return false;
-  const [far, tilt] = strayed(rec);
+  const [far, tilt] = drift(rec);
   return rec.anchored === rec.first.anchored && far < 0.1 && tilt < 0.15;
 }
 function adrift(rec) {                                        // 只偏了一點點：不值得專程來，但人都到了就順便擺正
-  if (rec.broken || rec.awake || rec.doom || rec.anchored || rec === weapons.holding || chaos.busy(rec)) return false;
+  if (rec.broken || rec.awake || rec.popping || rec.doom || rec.anchored || rec === weapons.holding || chaos.busy(rec)) return false;
   const [far, tilt] = strayed(rec);
   return (far > 0.02 || tilt > 0.04) && !people.list.some(p => p.sitting && dist(p, rec.box.mid) < 0.5);
 }
@@ -154,20 +156,23 @@ function survey() {
     if (zone.need > zone.was && !zone.carrier) zone.last = Math.max(zone.last, clock - 1);   // 又多了：重新等安靜
     zone.was = zone.need;
     if (zone.crate?.broken) zone.crate = null;
-    if (zone.mended && zone.broken) { zone.mended = false; if (++zone.smashes >= TUNE.smashes) { zone.smashes = 0; furious.push(zone); } }
+    if (zone.mended && zone.broken && zone.struck) { zone.mended = false; if (++zone.smashes >= TUNE.smashes) { zone.smashes = 0; furious.push(zone); } }
   }
 }
 function onEvent(ev) {
   if (ev.kind === 'person' || ev.crate || ev.type !== 'break' && ev.type !== 'hit') return;
   const zone = zones[zoneAt[cellAt(ev.pos.x, ev.pos.z)]];
   zone.last = lastSmash = clock;
+  if (hero(ev.pos) < 7 && !(zone.carrier && hero(zone) > TUNE.away)) zone.struck = true;   // 主角在附近才算他砸的，收拾時自己摔壞的不算
   for (const rec of zone.items) rec.tries = 0;
 }
 
 // ---- 掃地：五種垃圾都問一遍。有人在掃的區，掃把轉過去的那一塊就清掉，飛進掃把裡 ----
 const counts = new Int32Array(zones.length);
 function visit(x, y, z, color, size) {
-  const id = zoneAt[cellAt(x, z)], p = zones[id].sweeper;
+  const id = zoneAt[cellAt(x, z)];
+  if (id === undefined) return true;                          // 位置壞掉的碎片（NaN）：直接丟掉，不然每格都會出錯
+  const p = zones[id].sweeper;
   if (p && p.job.stage === 'sweep') {
     const { from, turned } = p.job, a = (Math.atan2(x - p.x, z - p.z) - from) % TAU;
     if ((a < 0 ? a + TAU : a) <= turned) { swept++; fling(x, y, z, color, size, p); return true; }
@@ -213,7 +218,14 @@ function stepMotes(dt) {
 // ---- 放回原位：啵一聲冒出來，或是自己跳回去 ----
 const pops = [];
 const poof = (b, size) => effects.poof(b.x, b.y, b.z, size);
+function lift(rec) {                                          // 要搬動它之前，先把還放在它上面的收起來，不然會懸空掉下去摔壞。之後照順序放回
+  for (const o of onTop.get(rec) ?? []) {
+    if (o.broken || o.doom || o === weapons.holding || chaos.busy(o) || apart(o.box, rec.box, 0.1)) continue;
+    lift(o); stash(o);
+  }
+}
 function place(rec, fresh) {
+  if (!rec.broken && drift(rec)[0] > 0.02) lift(rec);
   const { mesh } = rec, was = rec.broken, from = mesh.position.clone(), turn = mesh.quaternion.clone(), far = from.distanceTo(rec.home);
   if (!restore(rec, fresh)) return false;
   rec.tries = (rec.tries ?? 0) + 1; rec.placed = clock;
@@ -221,22 +233,25 @@ function place(rec, fresh) {
   people.refresh();
   const old = pops.findIndex(p => p.rec === rec);
   if (old >= 0) pops.splice(old, 1);
+  rec.popping = true;
   if (fresh || was || far > TUNE.hop) {
     if (!was && far > TUNE.hop) poof(from, 0.4);
     if (rec.radius > 0.3) poof(rec.box.mid, Math.min(1, rec.radius));
     mesh.scale.setScalar(0.01);
     pops.push({ rec, t: 0, from: null });
   } else if (far > 0.05 || turn.angleTo(rec.first.turn) > 0.1) { mesh.position.copy(from); mesh.quaternion.copy(turn); pops.push({ rec, t: 0, from, turn }); }
+  else rec.popping = false;
   cue({ type: 'chaos', id: 'plop', pos: rec.home });
   return true;
 }
 function stepPops(dt) {
   for (let i = pops.length - 1; i >= 0; i--) {
-    const p = pops[i], { rec } = p, { mesh } = rec;
+    const p = pops[i], { rec } = p, { mesh } = rec, now = rec.broken ? rec.home : rec.body.translation();
     p.t += dt / (p.from ? 0.34 : 0.26);
-    if (p.t >= 1 || rec.broken || rec.awake) {                // 放到一半又被打：馬上變回正常大小，位置交給 breaking.js
+    if (p.t >= 1 || rec.broken || rec === weapons.holding || rec.home.distanceTo(v1.copy(now)) > 0.05) {   // 播完了，或放到一半又被打：變回正常大小，畫面跟回剛體
       mesh.scale.setScalar(1);
-      if (!rec.broken && !rec.awake) { mesh.position.copy(rec.home); mesh.quaternion.copy(rec.first.turn); }
+      if (!rec.broken) { mesh.position.copy(now); mesh.quaternion.copy(rec.body.rotation()); }
+      rec.popping = false;
       pops.splice(i, 1);
     } else if (p.from) {
       const k = p.t * p.t * (3 - 2 * p.t);
@@ -258,9 +273,9 @@ function roomFor(rec, patience) {                             // 原位現在空
     if (o === rec || o.anchored || apart(o.box, b, -0.03)) continue;
     if (o === weapons.holding) return false;
     if (o.crate) { if (o !== zoneOf.get(rec).crate) { poof(o.box.mid, 0.5); breaking.remove(o); } continue; }
-    if (strayed(o)[0] < 0.12 || people.list.some(p => p.sitting && dist(p, o.box.mid) < 0.5)) continue;   // 本來就擺得這麼近，或是有人坐著
+    if (drift(o)[0] < 0.12 || people.list.some(p => p.sitting && dist(p, o.box.mid) < 0.5)) continue;   // 本來就擺得這麼近，或是有人坐著
     if (o.awake && patience < 2.5 || chaos.busy(o)) return false;
-    poof(o.box.mid, 0.4); stash(o);                           // 從別區滾過來的：先收起來，輪到它那一區再放回去
+    poof(o.box.mid, 0.4); lift(o); stash(o);                           // 從別區滾過來的：先收起來，輪到它那一區再放回去
   }
   breaking.litter((x, y, z) => Math.abs(x - b.mid.x) < b.half.x + 0.05 && Math.abs(y - b.mid.y) < b.half.y + 0.05 && Math.abs(z - b.mid.z) < b.half.z + 0.05);
   return true;
@@ -294,7 +309,7 @@ const crates = Array.from({ length: 12 }, () => {
 });
 function putCrate(x, y, z, yaw, zone = null) {
   let rec = crates.find(c => c.broken);
-  if (!rec) { rec = crates.reduce((a, b) => (b.born < a.born ? b : a)); breaking.remove(rec); }
+  if (!rec) { rec = crates.filter(c => c !== weapons.holding).reduce((a, b) => (b.born < a.born ? b : a)); breaking.remove(rec); }
   if (rec.zone?.crate === rec) rec.zone.crate = null;
   rec.home.set(x, y, z); rec.first.turn.setFromAxisAngle(UP, yaw);
   restore(rec, true);
@@ -308,9 +323,15 @@ function dropCrate({ hit, x, y, z, yaw, v }) {
   else rec.body.setLinvel({ x: 0, y: -0.5, z: 0 }, true);
   rec.body.setAngvel({ x: rand(-4, 4) * (hit ? 2 : 0.3), y: rand(-3, 3), z: rand(-4, 4) * (hit ? 2 : 0.3) }, true);
 }
+function takenCrate() {                                       // 主角拿走的紙箱就是他的了：不收掉，也不能再拆
+  const rec = weapons.holding;
+  if (!rec?.crate) return;
+  if (rec.zone?.crate === rec) rec.zone.crate = null;
+  Object.assign(rec, { zone: null, claim: null, fuse: 0, born: clock });
+}
 function stepCrates() {
   for (const rec of crates) {
-    if (rec.broken) continue;
+    if (rec.broken || rec === weapons.holding) continue;
     if (rec.fuse && clock > rec.fuse) { rec.fuse = 0; breaking.smash(rec); }
     else if (rec.claim && rec.claim.job?.crate !== rec) rec.claim = null;
     else if (!rec.claim && clock - rec.born > 25 && !(rec.zone && (rec.zone.need || rec.zone.carrier))) { poof(rec.box.mid, 0.5); breaking.remove(rec); }   // 沒有人要的
@@ -343,15 +364,16 @@ function stepBrooms(dt) {
 
 // ---- 工作：每格做一點。人走到了 p.state 會變成 toil ----
 const yawTo = (p, o) => Math.atan2(o.x - p.x, o.z - p.z), cell = i => ({ x: cellX(i), z: cellZ(i) }), there = p => p.state === 'toil';
+const safe = o => hero(o) > TUNE.nerve + 0.5;                 // 離主角夠遠，不會一到就嚇跑
 function stand(zone, p) {                                     // 站在這區的哪裡：離中心近、沒人站、不用繞太遠
   let best = null, low = Infinity;
   zone.cells.slice(0, 24).forEach((i, n) => {
-    const c = cell(i), score = n * 0.15 + 0.35 * dist(c, p) + (people.taken(c.x, c.z, p) ? 6 : 0);
+    const c = cell(i), score = n * 0.15 + 0.35 * dist(c, p) + (people.taken(c.x, c.z, p) ? 6 : 0) + (safe(c) ? 0 : 50);
     if (score < low) { low = score; best = c; }
   });
   return zone.fails >= 3 ? { x: p.x, z: p.z } : best;         // 一直走不到：就站在原地遠遠地收，才不會有永遠收不完的區
 }
-function go(p, stage, spot, yaw, act, speed) { p.job.stage = stage; p.job.at = clock; p.job.wait = 0; people.send(p, spot.x, spot.z, yaw, act, speed); }
+function go(p, stage, spot, yaw, act, speed) { p.job.stage = stage; p.job.at = clock; p.job.wait = 0; p.job.checked = false; people.send(p, spot.x, spot.z, yaw, act, speed); }
 function doorway(p, zone) {                                   // 從哪個門口拿：順路，而且主角不在旁邊
   let best = null, low = Infinity;
   for (const d of doorways) { const score = dist(p, d) + dist(d, zone) + (hero(d) < TUNE.away ? 100 - hero(d) : 0); if (score < low) { low = score; best = d; } }
@@ -370,7 +392,7 @@ const DUTY = {
     if (job.turned < TAU) return;
     count();
     effects.wipe((x, z) => zoneAt[cellAt(x, z)] === zone.id);
-    zone.fails = 0;
+    zone.fails = zone.scares = 0;
     finish(p);
   },
   carry(p, job, dt) {
@@ -378,7 +400,7 @@ const DUTY = {
     const bring = () => { const c = stand(zone, p); go(p, 'bring', c, yawTo(c, zone), 'tidy', p.tool ? pace : TUNE.walk); };
     if (!job.stage) {
       if (!zone.broken || zone.crate) return bring();         // 只要扶正，或是上一個人的箱子還在
-      const left = crates.find(c => !c.broken && !c.zone && !c.claim && !c.fuse && !c.awake && Math.min(dist(c.box.mid, p), dist(c.box.mid, zone)) < 7 && hero(c.box.mid) > TUNE.nerve);
+      const left = crates.find(c => !c.broken && c !== weapons.holding && !c.zone && !c.claim && !c.fuse && !c.awake && Math.min(dist(c.box.mid, p), dist(c.box.mid, zone)) < 7 && hero(c.box.mid) > TUNE.nerve);
       if (left) { left.claim = p; job.crate = left; return go(p, 'pickup', left.box.mid, yawTo(p, left.box.mid), 'unpack', TUNE.walk); }   // 別人掉在路上、還沒破的
       const d = doorway(p, zone);
       return go(p, 'fetch', d, Math.PI, 'unpack', TUNE.walk);
@@ -387,7 +409,7 @@ const DUTY = {
     job.wait += dt;
     if (job.stage === 'fetch' || job.stage === 'pickup') {
       if (job.wait < 0.45) return;
-      if (job.crate) { if (job.crate.broken) { job.crate = null; job.stage = ''; return; } breaking.remove(job.crate); job.crate = null; }
+      if (job.crate) { if (job.crate.broken || job.crate === weapons.holding) { job.crate = null; job.stage = ''; return; } breaking.remove(job.crate); job.crate = null; }
       p.tool = 'box';
       cue({ type: 'chaos', id: 'parcel', pos: p });
       if (Math.random() < 0.5) people.say(p, 'haul');
@@ -415,8 +437,8 @@ const DUTY = {
         if (zone.broken) { job.stage = zone.crate ? 'unpack' : ''; return; }
       }
       if (zone.crate) { poof(zone.crate.box.mid, 0.5); breaking.remove(zone.crate); zone.crate = null; }
-      if (job.made) { zone.mended = true; people.say(p, 'fresh'); }
-      zone.fails = 0;
+      if (job.made) { zone.mended = true; zone.struck = false; people.say(p, 'fresh'); }
+      zone.fails = zone.scares = 0;
       return finish(p);
     }
   },
@@ -473,9 +495,22 @@ function assign(p, kind, zone = null, more) {
   DUTY[kind](p, p.job, 0);                                    // 馬上出發：不要留一格「有工作但還沒動」的空窗，那時被打飛會亂掉
 }
 function leave(p, hold) {                                     // 離開這份工作，那一區幾秒後才能再派人
-  const { zone } = p.job;
-  if (zone) { if (zone.sweeper === p) zone.sweeper = null; if (zone.carrier === p) zone.carrier = null; zone.worker = p; zone.hold = Math.max(zone.hold, clock + hold); }
+  const { zone, kind } = p.job;
+  if (zone && kind !== 'boss') { if (zone.sweeper === p) zone.sweeper = null; if (zone.carrier === p) zone.carrier = null; zone.worker = p; zone.hold = Math.max(zone.hold, clock + hold); }
   p.job = null;
+}
+function backOff(p) {                                         // 被主角嚇跑，或是得從主角旁邊擠過去：同一區一次比一次等得久，主角走開才重新算
+  const { zone, kind } = p.job;
+  leave(p, zone && kind !== 'boss' ? Math.min(TUNE.patience, TUNE.rest * 2 ** zone.scares++) : 0);
+}
+function pastHero(p) {                                        // 找好的路會不會從主角面前經過
+  let x = p.x, z = p.z;
+  for (let i = 0; i < p.path.length; i += 2) {
+    const dx = p.path[i] - x, dz = p.path[i + 1] - z, k = clamp(((px - x) * dx + (pz - z) * dz) / (dx * dx + dz * dz || 1)), cx = x + dx * k, cz = z + dz * k;
+    if (Math.hypot(cx - px, cz - pz) < p.nerve + 0.1 && !people.walled(cx, cz, px, pz)) return true;
+    x = p.path[i]; z = p.path[i + 1];
+  }
+  return false;
 }
 let due = 0;
 function finish(p) { leave(p, 0); due = Math.min(due, 0.05); } // 做完了，馬上看有沒有下一件
@@ -495,13 +530,13 @@ function anger(zone) {                                        // 同一區第三
   raged++; p.grudge = clock + TUNE.rage;
   assign(p, 'rage', null, { until: p.grudge });
 }
-const ready = p => !p.rag && !p.job && clock > p.tired && (people.busy(p) || people.calm(p) && p.fear < 0.35 || (p.state === 'duck' || p.state === 'angry') && p.t > 2.5 && p.fear < 0.5 && hero(p) > 6);
+const ready = p => !p.rag && !p.job && clock > p.tired && safe(p) && (people.busy(p) || people.calm(p) && p.fear < 0.35 || (p.state === 'duck' || p.state === 'angry') && p.t > 2.5 && p.fear < 0.5 && hero(p) > 6);
 const seen = z => Math.abs(z.x - px) < 7 && z.z - pz > -7 && z.z - pz < 3.5;   // 主角的畫面上看得到
 const eager = p => (p.brave || p.thrower ? 3 : 0) + (p.sore > clock ? 8 : 0);   // 多想丟紙屑
 function dispatch() {
   survey();
   for (const zone of furious.splice(0)) anger(zone);
-  const quiet = TUNE.quiet[mode()], ripe = z => !z.sweeper && !z.carrier && clock > z.hold && clock - z.last > quiet && hero(z) > TUNE.away;
+  const quiet = TUNE.quiet[mode()], ripe = z => !z.sweeper && !z.carrier && clock > z.hold && clock - z.last > quiet && hero(z) > TUNE.away && z.cells.slice(0, 24).some(i => safe(cell(i)));
   const dirty = zones.filter(z => z.mess && ripe(z)), needy = zones.filter(z => z.need && z.mess <= TUNE.specks && ripe(z));
   const doing = kind => crew.filter(p => p.job?.kind === kind), idle = crew.filter(ready);
   for (const p of idle.slice()) if (p.grudge > clock) { idle.splice(idle.indexOf(p), 1); assign(p, 'rage', null, { until: p.grudge }); }   // 被打斷了，氣還沒消
@@ -541,7 +576,7 @@ function dispatch() {
     }
     if (zone) { big.beat = zone; assign(big, 'boss', zone); }
   }
-  if (!big.rag && (big.job || people.calm(big)) && (ready(slim) || slim.state === 'stick' && !slim.rag && !slim.job && clock > slim.tired)) {
+  if (!big.rag && (big.job || people.calm(big)) && (ready(slim) || slim.state === 'stick' && !slim.rag && !slim.job && clock > slim.tired && safe(slim))) {
     const zone = dirty.filter(z => !z.sweeper && dist(z, big) < TUNE.near).sort((a, b) => dist(a, big) - dist(b, big))[0];
     if (zone) assign(slim, 'sweep', zone);
   }
@@ -556,9 +591,19 @@ function step(dt, player) {
   people.volley.gap = TUNE.gap[mode()];
   for (const d of people.drops.splice(0)) (d.tool === 'box' ? dropCrate : dropBroom)(d);
   budget = TUNE.most;
+  takenCrate();
+  if (Math.hypot(px - hx, pz - hz) > 2) {                      // 主角換地方了：之前過不去的可以再試
+    hx = px; hz = pz;
+    for (const zone of zones) if (zone.scares) { zone.scares = 0; zone.hold = Math.min(zone.hold, clock + TUNE.rest); }
+  }
   for (const p of people.list) {
+    if (p.rag) p.sore = clock + 25;
     if (!p.job) continue;
-    if (!people.busy(p)) { if (p.rag) p.sore = clock + 25; leave(p, TUNE.rest); continue; }   // 被打飛、嚇跑
+    if (!people.busy(p)) { if (p.rag) leave(p, TUNE.rest); else backOff(p); continue; }   // 被打飛、嚇跑
+    if (p.job.zone && p.state === 'haul' && !p.pending && !p.lost && !p.job.checked) {
+      p.job.checked = true;
+      if (pastHero(p)) { if (p.tool === 'box') letGo(p); backOff(p); p.tired = clock + 1; people.release(p); continue; }   // 不要硬從他面前過
+    }
     if (p.state === 'haul' && p.lost || clock - p.job.at > TUNE.limit) { giveUp(p); continue; }
     DUTY[p.job.kind](p, p.job, dt);
   }
@@ -576,7 +621,7 @@ function reset() {
   for (const rec of items) { if (!rec.broken) stash(rec); }
   let n = 0;
   for (const rec of items) if (restore(rec, true)) { rec.fresh = false; rec.tries = 0; chaos.renew(rec); n++; }
-  for (const zone of zones) { zone.mended = true; zone.smashes = zone.fails = zone.was = 0; zone.crate = null; }
+  for (const zone of zones) { zone.mended = true; zone.struck = false; zone.smashes = zone.fails = zone.scares = zone.was = 0; zone.crate = null; }
   people.refresh();
   return n;
 }

@@ -263,6 +263,7 @@ function search(p, gx, gz, limit) {                           // A*，會繞開�
   round++; heapSize = 0;
   seen[start] = round; score[start] = 0; from[start] = -1; push(start, 0);
   let found = false;
+  const shun = BUSY[p.state] ? 3.6 : 2.5;                    // 收拾的人繞遠一點：主角 3 公尺內他們就會嚇跑
   while (heapSize) {
     const i = pop();
     if (i === goal) { found = true; break; }
@@ -273,7 +274,7 @@ function search(p, gx, gz, limit) {                           // A*，會繞開�
       if (j === i || map[j] >= limit || done[j] === round || dx && dz && (map[i + dx] >= limit || map[i + dz * W] >= limit)) continue;
       let c = (dx && dz ? 1.414 : 1) * (map[j] === SOFT ? 2.2 : map[j] === DOOR ? 3 : map[j] === FURNITURE ? 9 : 1);
       const near = Math.hypot(cellX(j) - px, cellZ(j) - pz);
-      if (near < 2.5) c += 7 * (2.5 - near);
+      if (near < shun) c += 7 * (shun - near);
       const s = score[i] + c;
       if (seen[j] === round && score[j] <= s) continue;
       seen[j] = round; score[j] = s; from[j] = i;
@@ -1106,7 +1107,7 @@ function pose(p, dt) {
   }
   if (p.mug && !p.sitting && state !== 'run') arm(1, state === 'idle' && Math.sin(t * 0.8) > 0.75 ? -1.35 : -0.55, 0, state === 'idle' && Math.sin(t * 0.8) > 0.75 ? -1.75 : -1.1);
   if (p.tool === 'box') { arm(0, -0.95, -0.03, -0.5); arm(1, -0.95, -0.03, -0.5); if (state === 'haul') lean = -0.06; }   // 抱著紙箱，身體往後仰
-  else if (p.tool === 'broom' && state === 'haul') { arm(0, -0.95, 0, -0.7); arm(1, -0.8, -0.2, -0.95, 0.55); }           // 掃把舉高一點，不拖地
+  else if (p.tool === 'broom' && state === 'haul') { arm(0, -0.15, 0.05, -1.1); arm(1, -0.6, -0.15, -1.1, 0.55); }           // 掃把提在身前，剛好離地
   goal[TORSO].setFromEuler(e1.set(lean, p.yaw + twist, sway, 'YXZ'));
   euler(HEAD, nod - lean * 0.6, look, tilt, 'YXZ');
   if (p.climb && (state === 'go' || state === 'run' || state === 'haul' || state === 'stick') && map[cellAt(p.x, p.z)] === FURNITURE) hip += 0.5;   // 翻過家具
