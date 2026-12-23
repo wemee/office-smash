@@ -540,6 +540,43 @@ function fadeCracks(dt) {
   }
 }
 
+// ---- 收拾（cleanup.js 用） ----
+// 落定的碎屑每片問一次 visit(x, y, z, 顏色, 大小)，回傳 true 就清掉。清掉的縮成 0、放到地板下，之後照樣輪流蓋掉
+// 這裡最多好幾萬片，所以顏色給的是函式，要用到才算
+const GONE = -9, hue = new THREE.Color();
+let dyes = null, nth = 0;
+const dye = () => hue.setRGB(dyes[nth], dyes[nth + 1], dyes[nth + 2], THREE.LinearSRGBColorSpace).getHex();
+function litter(visit) {
+  for (const p of [shard, chunk, sheet]) {
+    const { instanceMatrix: RM, instanceColor: RC, count } = p.rest, M = RM.array;
+    dyes = RC.array;
+    for (let k = 0; k < count; k++) {
+      const o = k * 16;
+      if (M[o + 13] === GONE) continue;
+      nth = k * 3;
+      if (!visit(M[o + 12], M[o + 13], M[o + 14], dye, 0.08)) continue;
+      M.fill(0, o, o + 12); M[o + 13] = GONE;
+      mark(RM, k, 1);
+    }
+  }
+}
+// 地上的水漥、污漬、刮痕：test(x, z) 是 true 就擦掉。地板和牆上的裂痕留著
+function wipe(test) {
+  const M = decals.instanceMatrix.array;
+  for (let k = 0; k < decals.count; k++) {
+    const o = k * 16;
+    if (M[o + 9] !== 1 || decalCell.array[k * 2] === CRACK || !decalCell.array[k * 2 + 1] || !test(M[o + 12], M[o + 14])) continue;
+    decalCell.array[k * 2 + 1] = 0;                           // 不透明度
+    mark(decalCell, k, 1);
+  }
+}
+// 東西冒出來、紙箱消失：一小團灰加一圈
+function poof(x, y, z, size) {
+  bx = x; by = Math.max(0.08, y); bz = z;
+  burst(LAND, still, dot, 0.35 + 0.4 * size, 0.6, 0.5 + 0.4 * size);
+  puff(RING, bx, by, bz, 0.2, 0.5 + 0.9 * size, 0.2, 0.45, white, 0.1);
+}
+
 // ---- 對外 ----
 let flashes = 0;                                              // 一次打中一整排時，閃光最多疊 4 個，不然整片白
 function impact(k, s, breaking) {
@@ -630,5 +667,5 @@ const stats = () => ({
   decals: decals.count, cracks: cracks.length, leaks: leaks.filter(e => e.type).length,
   pools: { shard: shard.n, chunk: chunk.n, sheet: sheet.n, streak: streak.n, sprite: sprite.n },
 });
-return { play, step, stats };
+return { play, step, stats, litter, wipe, poof };
 }

@@ -10,7 +10,8 @@ const TUNE = {
   gain: { hit: 0.0035, smash: 0.007, mass: 0.0006, person: 0.05 },   // 怒氣：打到、打壞、打壞的東西每公斤、打到同事
   drain: 0.012,                                    // 怒氣每秒退多少
   fastest: 0.09,                                   // 每秒最多漲多少：一棒掃爛整桌也不會瞬間滿
-  rainAt: 0.45, rainTime: 20, eveningAt: 0.7, finaleAt: 0.85,        // 砸掉多少比例時發生
+  // 砸掉多少比例時發生、收拾到剩多少才算恢復（之後可以再發生一次）。兩個數字要分開，不然會在同一點來回跳
+  rainAt: 0.45, rainOff: 0.25, rainTime: 20, eveningAt: 0.7, eveningOff: 0.4, finaleAt: 0.85, finaleOff: 0.4,
 };
 const rnd = (a, b) => a + Math.random() * (b - a);
 const pick = list => list[Math.random() * list.length | 0];
@@ -230,7 +231,7 @@ for (const m of [dome, beams]) { m.frustumCulled = false; scene.add(m); }
 const CANS = 8, up = new THREE.Vector3(0, 1, 0), one = new THREE.Vector3(1, 1, 1);
 const canMesh = new THREE.InstancedMesh(new THREE.CylinderGeometry(0.055, 0.055, 0.19, 10), new THREE.MeshStandardMaterial({ roughness: 0.35 }), CANS);
 canMesh.castShadow = true; canMesh.frustumCulled = false;
-const cans = Array.from({ length: CANS }, (_, i) => { canMesh.setColorAt(i, new THREE.Color(BRIGHT[i % 5])); return { on: false, t: 0, p: new THREE.Vector3(), v: new THREE.Vector3(), bite: 0, kills: 0 }; });
+const cans = Array.from({ length: CANS }, (_, i) => { canMesh.setColorAt(i, new THREE.Color(BRIGHT[i % 5])); return { on: false, down: false, t: 0, p: new THREE.Vector3(), v: new THREE.Vector3(), bite: 0, kills: 0 }; });   // down：已經躺在地上，等人掃
 scene.add(canMesh);
 let nextCan = 0, sodaAt = -1;
 
@@ -305,7 +306,7 @@ const ACTS = {
     for (let n = 14; n > 0; n--) puff(MIST, m.x, m.y, m.z, rnd(-3, 3), rnd(0, 3), rnd(-3, 3));
     for (let n = rec.mass >= 40 ? CANS : CANS / 2; n > 0; n--) {
       const c = cans[nextCan++ % CANS], a = rnd(0, 6.28);
-      c.on = true; c.t = rnd(-0.3, 0.3); c.bite = 0; c.kills = 0;
+      c.on = true; c.down = false; c.t = rnd(-0.3, 0.3); c.bite = 0; c.kills = 0;
       c.p.set(m.x, rnd(0.5, 1.1), m.z); c.v.set(Math.cos(a) * 9, rnd(-1, 4), Math.sin(a) * 9);
     }
     on({ type: 'chaos', id: 'soda', pos: { x: m.x, y: m.y, z: m.z } });
@@ -341,7 +342,7 @@ const ACTS = {
 };
 const AT_ONCE = new Set(['copier', 'extinguisher', 'dispenser']);   // 被打到就發作；其他的要壞掉才發作
 const pieces = [], phones = [], fired = {};
-let total = 0, destroyed = 0, count = 0;
+let total = 0, destroyed = 0, peak = 0, count = 0;           // destroyed：現在毀了幾成，收拾好會往下掉｜peak：最高到過幾成
 const worth = rec => Math.min(1, 0.25 + rec.mass / 20);       // 杯子也算，但不必為了最後幾個杯子找半天
 function scan() {
   for (const rec of breaking.props) {
@@ -354,8 +355,13 @@ function scan() {
     }
   }
 }
+function renew(rec) {                                         // 換了新的（cleanup.js 用）：設備可以再發瘋一次
+  const p = pieces.find(p => p.rec === rec);
+  if (p) { p.state = p.t = p.next = p.beat = p.count = p.angle = 0; rec.hp = p.hp; }
+}
 function stepPieces(dt, player) {
   for (const p of pieces) {
+    if (p.rec.away) continue;                                  // 只是先收起來，不是壞掉
     if (p.state === 0 && (p.rec.broken || AT_ONCE.has(p.type) && p.rec.hp < p.hp - 0.15)) { p.state = 1; fired[p.type] = (fired[p.type] || 0) + 1; }
     else if (p.state !== 1) continue;
     if (ACTS[p.type](p, dt, player)) p.state = 2;
@@ -394,10 +400,19 @@ function stepCans(dt) {
     } else c.p.addScaledVector(c.v, dt);
     if (c.p.y > 2.2) { c.p.y = 2.2; c.v.y = -Math.abs(c.v.y); }
     if (c.p.y < 0.06) { c.p.y = 0.06; c.v.y = Math.abs(c.v.y) * 0.4; if (!rocket) c.v.multiplyScalar(0.7); }
-    if (!rocket && c.p.y < 0.09 && c.v.length() < 0.8 || c.t > 6) { c.on = false; c.p.y = 0.055; canDir.set(Math.cos(c.t * 9), 0, Math.sin(c.t * 9)); }
+    if (!rocket && c.p.y < 0.09 && c.v.length() < 0.8 || c.t > 6) { c.on = false; c.down = true; c.p.y = 0.055; canDir.set(Math.cos(c.t * 9), 0, Math.sin(c.t * 9)); }
     canMesh.setMatrixAt(i, tmpM.compose(canPos.copy(c.p), canTurn.setFromUnitVectors(up, canDir), one));
   });
   if (moved) canMesh.instanceMatrix.needsUpdate = true;
+}
+
+function litter(visit) {                                      // 收拾用：躺在地上的飲料罐，每個問一次 visit(x, y, z, 顏色, 大小)，回傳 true 就清掉
+  cans.forEach((c, i) => {
+    if (!c.down || !visit(c.p.x, c.p.y, c.p.z, BRIGHT[i % 5], 0.15)) return;
+    c.down = false;
+    canMesh.setMatrixAt(i, tmpM.makeScale(0, 0, 0));
+    canMesh.instanceMatrix.needsUpdate = true;
+  });
 }
 
 // ---- 螢幕連環短路：壞掉一台，電弧跳到旁邊，最多再帶走 3 台 ----
@@ -461,9 +476,10 @@ function stepPhones(dt, player) {
 const hemi = scene.children.find(o => o.isHemisphereLight), sun = scene.children.find(o => o.isDirectionalLight);
 const day = { sky: hemi.color.clone(), ground: hemi.groundColor.clone(), hemi: hemi.intensity, sunColor: sun.color.clone(), sun: sun.intensity, back: scene.background.clone() };
 const [DUSK_SKY, DUSK_GROUND, DUSK_SUN, DUSK_BACK, RED, WARM] = pal(0xffdcb6, 0xc09c8a, 0xffac66, 0x8d7078, 0xff5a4a, 0xffa050);
-let rainLeft = 0, rained = false, evening = 0, dusk = 0, turn = 0, tick = 0, heat = 0, relight = false, finaleT = -1, sprinkled = 0;
+let rainLeft = 0, rained = false, sunset = false, evening = 0, dusk = 0, turn = 0, tick = 0, heat = 0, relight = false, finaleT = -1, sprinkled = 0;
 function stepWeather(dt, player) {
-  if (!rained && destroyed >= TUNE.rainAt) { rained = true; rainLeft = TUNE.rainTime; fired.sprinkler = 1; }
+  if (!rained && destroyed >= TUNE.rainAt) { rained = true; rainLeft = TUNE.rainTime; fired.sprinkler = (fired.sprinkler || 0) + 1; }
+  else if (rained && !rainLeft && destroyed < TUNE.rainOff) rained = false;
   rainLeft = Math.max(0, rainLeft - dt);
   const goal = rainLeft > 0 ? 1 : 0;
   rainAmount.value += clamp(goal - rainAmount.value, -dt / 1.5, dt / 0.7);
@@ -495,14 +511,17 @@ function stepWeather(dt, player) {
     }
     beams.instanceMatrix.needsUpdate = dome.instanceMatrix.needsUpdate = true;
   }
-  // 黃昏：先輕輕閃 3 秒，再慢慢變暖
-  if (destroyed >= TUNE.eveningAt) { evening += dt; fired.evening = 1; }
+  // 黃昏：先輕輕閃 3 秒，再慢慢變暖。收拾得差不多了再慢慢變回白天
+  if (!sunset && destroyed >= TUNE.eveningAt) { sunset = true; evening = 0; fired.evening = (fired.evening || 0) + 1; }
+  else if (sunset && destroyed < TUNE.eveningOff) { sunset = false; evening = 0; }
+  if (sunset) evening += dt;
   if (evening > 2) dusk += (1 - dusk) * ease(0.5, dt);
+  else if (!sunset && dusk) dusk = dusk < 0.004 ? 0 : dusk * (1 - ease(0.2, dt));
   if (dusk > 0.05) for (let n = times(16 * dusk, dt); n > 0; n--) puff(MOTE, player.x + rnd(-7, 7), rnd(0.3, 2.4), player.z + rnd(-5, 4), rnd(-0.15, 0.15), rnd(0, 0.12), rnd(-0.15, 0.15));
   heat += ((frenzyLeft > 0 ? 1 : 0) - heat) * ease(6, dt);
   if (heat < 0.01 && frenzyLeft <= 0) heat = 0;
-  if (!(k || evening || heat || relight)) return;
-  relight = k > 0 || heat > 0;                                // 最後再算一次，才會完全回到原本的樣子
+  if (!(k || evening || dusk || heat || relight)) return;
+  relight = k > 0 || heat > 0 || dusk > 0;                                // 最後再算一次，才會完全回到原本的樣子
   const flicker = evening > 0 && evening < 3 ? 1 - 0.3 * Math.sin(evening / 3 * Math.PI) * (0.5 + 0.3 * Math.sin(evening * 9) + 0.2 * Math.sin(evening * 5.3)) : 1;   // 最快 1.4 Hz
   const red = k * (0.5 + 0.5 * Math.cos(turn * 2)) * 0.2;
   hemi.color.copy(day.sky).lerp(DUSK_SKY, dusk).lerp(WARM, heat * 0.35).lerp(RED, red);
@@ -529,7 +548,7 @@ const track = el('width:220px;height:8px;border-radius:5px;background:#e2ddd5;ov
 const fill = el('height:100%;border-radius:5px;background:linear-gradient(90deg,#ffc24a,#ff5a2a);transform-origin:left;transform:scaleX(0)', '', track);
 const shout = el('position:fixed;left:50%;top:30%;font-size:88px;font-weight:900;letter-spacing:.06em;white-space:nowrap;color:#fff6df;text-shadow:0 4px 0 #c8400f,0 0 34px #ff6a1f;opacity:0', '暴走！');
 shout.id = 'shout';
-const banner = el('position:fixed;left:50%;top:64px;padding:12px 26px;background:rgba(255,255,255,.92);border-radius:14px;font-size:21px;font-weight:700;white-space:nowrap;color:#3a2f28;box-shadow:0 6px 24px rgba(0,0,0,.18);opacity:0', '砸得差不多了！按住 R 換一間新辦公室');
+const banner = el('position:fixed;left:50%;top:64px;padding:12px 26px;background:rgba(255,255,255,.92);border-radius:14px;font-size:21px;font-weight:700;white-space:nowrap;color:#3a2f28;box-shadow:0 6px 24px rgba(0,0,0,.18);opacity:0');
 banner.id = 'finale';                                        // 衝分時由 game.html 藏起來，不然會蓋到分數
 const two = v => String(Math.round(v * 100) / 100);
 let shoutT = 9;
@@ -577,10 +596,14 @@ function stepRage(dt, player) {
 }
 
 // ---- 收尾 ----
+const DESPAIR = ['全公司都快瘋了！', '這樣明天是要怎麼上班啦！', '收到一半又全毀了啦！', '我們到底在收什麼…', '總務說紙箱不夠用了！'];
+let despair = 0;
 function stepFinale(dt, player) {
+  if (finaleT > 20 && destroyed < TUNE.finaleOff) finaleT = -1;   // 收拾得差不多了，再砸爛一次又會出現
   if (finaleT < 0) {
     if (destroyed < TUNE.finaleAt) return;
-    finaleT = 0; slow = 0.25; slowLeft = 0.35; fired.finale = 1;   // 遊戲時間 0.35 秒 ≈ 真實時間 1.4 秒
+    banner.textContent = DESPAIR[despair++ % DESPAIR.length];
+    finaleT = 0; slow = 0.25; slowLeft = 0.35; fired.finale = (fired.finale || 0) + 1;   // 遊戲時間 0.35 秒 ≈ 真實時間 1.4 秒
     on({ type: 'chaos', id: 'finale', pos: { x: player.x, y: 1.5, z: player.z } });
     BRIGHT.forEach((c, i) => pop('plastic', c, player.x + Math.cos(i * 0.9) * 0.2, 1.2, player.z + Math.sin(i * 0.9) * 0.2, 0.5));
   }
@@ -595,8 +618,9 @@ function step(dt, player) {
   clock += dt; time.value = clock;
   if (count++ % 12 === 0) {
     let left = 0;
-    for (const rec of breaking.props) left += worth(rec);
-    destroyed = Math.max(destroyed, 1 - left / total);
+    for (const rec of breaking.props) if (!rec.crate) left += worth(rec);
+    destroyed = Math.max(0, 1 - left / total);
+    peak = Math.max(peak, destroyed);
   }
   if (slowLeft > 0 && (slowLeft -= dt) <= 0) slow = 1;
   stepCans(dt);
@@ -611,10 +635,11 @@ function step(dt, player) {
 }
 
 return {
-  onEvent, step, blow,
+  onEvent, step, blow, renew, litter,
   get rage() { return rage; },
   get frenzy() { return frenzyLeft > 0; },
   get destroyed() { return destroyed; },
+  get peak() { return peak; },
   get power() { return frenzyLeft > 0 ? TUNE.boost.power : 1; },
   get reach() { return frenzyLeft > 0 ? TUNE.boost.reach : 1; },
   get speed() { return frenzyLeft > 0 ? TUNE.boost.speed : 1; },

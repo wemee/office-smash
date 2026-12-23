@@ -194,6 +194,17 @@ function stepFoam(dt) {
   }
 }
 
+function litter(visit) {                                       // 收拾用：停在地上的鍵帽和泡沫，每個問一次 visit(x, y, z, 顏色, 大小)，回傳 true 就清掉
+  for (const f of [caps, foam]) for (let i = 0; i < f.mesh.count; i++) {
+    const b = f.items[i];
+    if (!b.w || f === caps && b.on) continue;
+    if (f === caps) f.mesh.getColorAt(i, tint);
+    if (!visit(b.x, b.y, b.z, f === caps ? tint.getHex() : 0xe6edf2, Math.max(0.06, b.w))) continue;
+    b.on = false; b.w = b.h = b.d = 0;
+    draw(f, i);
+  }
+}
+
 const MIST = 340, mistData = Array.from({ length: MIST }, () => ({ x: 0, y: 0, z: 0, vx: 0, vy: 0, vz: 0, s0: 0, s1: 0, age: 0, life: 0, alpha: 0 })), mistShape = new THREE.InstancedBufferGeometry();
 const sheet = new THREE.PlaneGeometry(1, 1), mistAt = new THREE.InstancedBufferAttribute(new Float32Array(MIST * 4), 4), mistFade = new THREE.InstancedBufferAttribute(new Float32Array(MIST), 1);
 mistShape.setIndex(sheet.index); mistShape.setAttribute('position', sheet.attributes.position); mistShape.setAttribute('uv', sheet.attributes.uv);
@@ -864,7 +875,7 @@ function pose(dt) {                                           // dt：停頓時�
 }
 
 return {
-  list: LIST, rig, select, step, pose,
+  list: LIST, rig, select, step, pose, litter,
   next(n) { select((current + Math.sign(n) + LIST.length) % LIST.length); },
   press(button) { if (button === 0) left = clicked = true; else if (button === 2) right = tapped = true; },
   release(button) { if (button === 0) left = false; else if (button === 2) right = false; },

@@ -5,6 +5,7 @@
 //        還沒壞 → wound()：掉一個零件、斷一截、或打凹
 //        壞了   → 排進 doomed，每格最多碎幾個 → shatterProp()：換成一堆碎片
 // 碎片先是有物理的（live，最多 LIVE 塊），滿了就把最舊、已經停下來的變成純擺設（scrap），留在地上。
+// 收拾（cleanup.js 用）：每個物件開場時留一份原稿（first），restore() 照原稿放回原位；同一個 rec 一直用下去，不會換成新的。
 function createBreaking({ THREE, RAPIER, world, scene, groups, on = () => {} }) {
 const LIVE = 260, SCRAP = 6000;
 const rand = (a = 0, b = 1) => a + Math.random() * (b - a);
@@ -250,28 +251,37 @@ function addCollider(rec, { c, s }) {
     .setDensity(rec.density).setFriction(0.5).setRestitution(0.1).setCollisionGroups(groups.prop)
     .setActiveEvents(RAPIER.ActiveEvents.CONTACT_FORCE_EVENTS).setContactForceEventThreshold(rec.mass * 45), rec.body);
 }
-function add({ mesh, parts, hull = parts, mass, anchored = false, opacity = 1, kind = 'wood', fx = [], locked = false }) {
-  const toBox = ([x, y, z, w, h, d, color]) => ({ c: [x, y + h / 2, z], s: [w, h, d], color, collider: null });
-  const desc = anchored ? RAPIER.RigidBodyDesc.fixed() : RAPIER.RigidBodyDesc.dynamic().setSleeping(true);
-  const body = world.createRigidBody(desc.setTranslation(mesh.position.x, mesh.position.y, mesh.position.z).setRotation(mesh.quaternion)
+const toBox = ([x, y, z, w, h, d, color]) => ({ c: [x, y + h / 2, z], s: [w, h, d], color, collider: null });
+function embody(rec) {                                         // 照原稿做一份新的剛體、碰撞和零件，放在原位
+  const { first, home } = rec, desc = first.anchored ? RAPIER.RigidBodyDesc.fixed() : RAPIER.RigidBodyDesc.dynamic().setSleeping(true);
+  rec.body = world.createRigidBody(desc.setTranslation(home.x, home.y, home.z).setRotation(first.turn)
     .setLinearDamping(0.2).setAngularDamping(0.8).setCcdEnabled(true));   // CCD：飛再快也不會穿牆
-  const rec = { mesh, body, mass, anchored, locked, awake: false, home: mesh.position.clone(), kind: KIND[kind] ? kind : 'wood', fx, hp: 0, broken: false,
-    clear: opacity < 1, parts: parts.map(toBox), density: mass / hull.reduce((v, p) => v + p[3] * p[4] * p[5], 0),
-    v: vec(), w: vec(), wounds: 0, left: false, quiet: 0, doom: null, owner: null, box: { mid: vec(), half: vec() } };
-  rec.style = KIND[rec.kind];
-  rec.hp = rec.style.hp(mass);
-  for (const box of hull.map(toBox)) {
+  rec.anchored = first.anchored;
+  rec.parts = first.parts.map(toBox);
+  for (const box of first.hull.map(toBox)) {
     const collider = addCollider(rec, box);
     const part = rec.parts.find(p => !p.collider && p.c.every((v, i) => Math.abs(v - box.c[i]) < 0.01 && Math.abs(p.s[i] - box.s[i]) < 0.01));
     if (part) part.collider = collider;                        // 這個零件掉了，碰撞也要跟著拿掉
   }
   rec.big = rec.parts.reduce((a, b) => (b.s[0] * b.s[1] * b.s[2] > a.s[0] * a.s[1] * a.s[2] ? b : a));
+  rec.hp = rec.full; rec.wounds = 0; rec.owner = null; rec.broken = false;
+  rec.body.userData = rec;
+}
+function add({ mesh, parts, hull = parts, mass, anchored = false, opacity = 1, kind = 'wood', fx = [], locked = false }) {
+  const rec = { mesh, body: null, mass, anchored, locked, awake: false, home: mesh.position.clone(), kind: KIND[kind] ? kind : 'wood', fx, hp: 0, full: 0, broken: false,
+    away: false, fresh: false,                                 // away：好好的，只是先收起來（這時 broken 也是 true）｜fresh：剛換新的，還沒壞過
+    first: { geometry: mesh.geometry, turn: mesh.quaternion.clone(), parts, hull, anchored, box: { mid: vec(), half: vec() } },
+    clear: opacity < 1, parts: null, density: mass / hull.reduce((v, p) => v + p[3] * p[4] * p[5], 0),
+    v: vec(), w: vec(), wounds: 0, left: false, quiet: 0, doom: null, owner: null, box: { mid: vec(), half: vec() } };
+  rec.style = KIND[rec.kind];
+  rec.full = rec.style.hp(mass);
+  embody(rec);
   rec.color = new THREE.Color(rec.big.color).getHex();
   const lo = [0, 1, 2].map(i => Math.min(...rec.parts.map(p => p.c[i] - p.s[i] / 2))), hi = [0, 1, 2].map(i => Math.max(...rec.parts.map(p => p.c[i] + p.s[i] / 2)));
   rec.mid = vec(...lo.map((v, i) => (v + hi[i]) / 2)); rec.ext = vec(...lo.map((v, i) => (hi[i] - v) / 2));
   rec.radius = rec.ext.length();
   bounds(rec);
-  body.userData = rec;
+  rec.first.box.mid.copy(rec.box.mid); rec.first.box.half.copy(rec.box.half);
   props.push(rec);
   return rec;
 }
@@ -348,8 +358,7 @@ function soften(rec) {
     g.setAttribute(n, new THREE.BufferAttribute(data, size));
     from += size;
   }
-  src.dispose();
-  rec.mesh.geometry = g;
+  rec.mesh.geometry = g;                                       // src 就是原稿，留著復原用
 }
 function reshape(rec, f) {
   if (!rec.owner) soften(rec);
@@ -416,18 +425,19 @@ function hurt(rec, amount, at, dir, strength, push) {          // 回傳 true = 
 function shatterProp(rec) {
   const { at, dir, strength, push } = rec.doom, specs = [], local = toLocal(rec, at).toArray();
   wakeAround(rec);
-  emit('break', rec, bounds(rec).mid, dir, strength);
+  emit('break', rec, bounds(rec).mid, dir, strength, { fresh: rec.fresh, crate: !!rec.crate });   // 衝分時，剛換新的分數比較高，紙箱另外算
   for (const part of rec.parts) rec.style.cut(specs, part, local, rec.clear);
   const pose = poseOf(rec), vel = vec().copy(rec.v).multiplyScalar(0.65).addScaledVector(dir, push);
   rec.broken = true; rec.hp = 0; rec.awake = false;
   props.splice(props.indexOf(rec), 1);
   world.removeRigidBody(rec.body);
   rec.mesh.removeFromParent();
-  rec.mesh.geometry.dispose();
-  rec.owner = null;
+  dropModel(rec);
+  rec.owner = null; rec.fresh = false;
   brokenCount++;
   spawn(specs, pose, { vel, spin: rec.w, at, burst: 2 + 3.5 * strength, mass: rec.mass, kind: rec.kind });
 }
+function dropModel(rec) { if (rec.mesh.geometry !== rec.first.geometry) { rec.mesh.geometry.dispose(); rec.mesh.geometry = rec.first.geometry; } }   // 換回原稿
 function flushDoomed(most) { for (; most > 0 && doomed.length; most--) shatterProp(doomed.shift()); }
 
 // ---- 揮棒 ----
@@ -577,6 +587,73 @@ function keepInside(from, to, body) {
   return true;
 }
 
+// ---- 收拾：放回原位、先收起來、清掉地上的碎片。都要在 step() 之後叫，不要在查詢或讀撞擊的途中叫 ----
+function rouse(rec) {                                          // 它要被搬走了：靠著它、疊在上面的醒過來。固定的東西不動
+  for (const p of props) if (p !== rec && !p.anchored && !apart(rec.box, p.box, 0.06)) p.body.wakeUp();
+}
+function restore(rec, fresh) {                                 // fresh：整個換新的；不然只是搬回原位，傷痕留著
+  const { mesh, home, first } = rec, gone = rec.broken;
+  if (rec.doom) return false;
+  if (!gone) { if (strayed(rec)[0] > 0.02) rouse(rec); props.splice(props.indexOf(rec), 1); }
+  if (fresh || gone && !rec.away) {
+    if (!gone || rec.away) world.removeRigidBody(rec.body);
+    dropModel(rec);
+    embody(rec);
+    rec.fresh = true;
+  } else {
+    const { body } = rec;
+    if (rec.away) body.setEnabled(true);
+    rec.broken = false; rec.anchored = first.anchored;
+    if (!rec.wounds) rec.hp = Math.max(rec.hp, rec.full);      // 事務機那些是 99，不要反而變少
+    body.setBodyType(first.anchored ? RAPIER.RigidBodyType.Fixed : RAPIER.RigidBodyType.Dynamic, false);
+    body.setTranslation(home, false); body.setRotation(first.turn, false);
+    if (!first.anchored) { body.setLinvel({ x: 0, y: 0, z: 0 }, false); body.setAngvel({ x: 0, y: 0, z: 0 }, false); body.sleep(); }
+  }
+  rec.away = rec.left = rec.awake = rec.tossed = false; rec.quiet = 0;
+  rec.v.set(0, 0, 0); rec.w.set(0, 0, 0);
+  mesh.position.copy(home); mesh.quaternion.copy(first.turn); mesh.scale.set(1, 1, 1);
+  if (gone) scene.add(mesh);
+  bounds(rec);
+  props.push(rec);
+  return true;
+}
+function stash(rec) {                                          // 好好的東西先收起來：擋到別人的位子，等輪到它再放回去
+  if (rec.broken || rec.doom) return;
+  rouse(rec);
+  rec.broken = rec.away = true; rec.awake = false;
+  props.splice(props.indexOf(rec), 1);
+  rec.body.setEnabled(false);
+  rec.mesh.removeFromParent();
+}
+function remove(rec) {                                         // 整個拿掉，不會再回來（紙箱用）
+  if (rec.broken) return;
+  rouse(rec);
+  rec.broken = true; rec.awake = false;
+  props.splice(props.indexOf(rec), 1);
+  const i = doomed.indexOf(rec);
+  if (i >= 0) doomed.splice(i, 1);
+  world.removeRigidBody(rec.body);
+  rec.mesh.removeFromParent();
+  dropModel(rec);
+}
+function strayed(rec) {                                        // 離原位多遠、歪了多少：[公尺, 弧度]。被推開的門只有畫面在動，不算
+  if (rec.first.anchored && rec.anchored) return [0, 0];
+  return [rec.home.distanceTo(rec.mesh.position), rec.first.turn.angleTo(rec.mesh.quaternion)];
+}
+function litter(visit) {                                       // 每一塊地上的碎片問一次 visit(x, y, z, 顏色, 大小)，回傳 true 就清掉
+  let n = 0;
+  for (const p of scrap) if (visit(p.x, p.y, p.z, p.color, p.long)) discard(p); else scrap[n++] = p;
+  scrap.length = n;
+  for (let i = live.length - 1; i >= 0; i--) {
+    const p = live[i];
+    if (!visit(p.x, p.y, p.z, p.color, p.long)) continue;
+    live.splice(i, 1);
+    world.removeRigidBody(p.body);
+    p.body = null;
+    discard(p);
+  }
+}
+
 function step(dt) {
   clock += dt;
   readImpacts(dt);
@@ -625,7 +702,8 @@ function step(dt) {
 }
 
 return {
-  props, add, strike, rattle, step, eventQueue,
+  props, add, strike, rattle, step, eventQueue, restore, stash, remove, strayed, litter, apart,
+  smash(rec) { hurt(rec, 99, rec.box.mid, { x: 0, y: -1, z: 0 }, 0.6, 0.5); },   // 直接打爛
   // 還在原位的家具、玻璃和門會擋人；被打亂的和碎片不會（人卡住時用）。查詢途中剛體是鎖住的，位置要從 mesh 拿
   inPlace(collider) {
     const q = collider.parent()?.userData;
