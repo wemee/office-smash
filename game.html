@@ -105,6 +105,7 @@
   .phone #ways { margin: 0 12px 14px; font-size: 13px; }
   .phone #extras { display: flex; justify-content: center; gap: 10px; cursor: default; }
   .phone #extras button { min-width: 88px; padding: 0 14px; background: rgba(255,255,255,.94); color: #222; font-size: 15px; }
+  #install { margin: 10px 0 0; font-size: 12px; opacity: .85; }
   .phone.short #result .sheet { width: min(470px, var(--w) * .92); }
   .phone #menu button { min-height: 44px; }                    /* 手指點得到，選單、暫停、結算的按鈕都算 */
 </style>
@@ -135,7 +136,8 @@
       <div><span>主角</span><button data-hero="man">男</button><button data-hero="woman">女</button></div>
     </div>
     <p id="cue"></p><p id="ways"></p><button id="setup">操作設定</button>
-    <div id="extras"><button id="mute"></button><button id="music"></button><button id="reset">重來</button></div></div>
+    <div id="extras"><button id="mute"></button><button id="music"></button><button id="reset">重來</button></div>
+    <p id="install" hidden>按分享 → 加入主畫面，從那裡打開就沒有網址列，畫面比較大</p></div>
   <div id="panel" hidden>
     <h2>操作設定</h2><p id="note"></p><div id="list"></div>
     <footer><span>Esc 是暫停，不能改</span><button id="default">回到預設</button><button id="done">完成</button></footer>
@@ -186,6 +188,7 @@ const TUNE = {
     scraps: 2000,           // 地上碎片上限（電腦是 6000）
     bubble: 1.6,            // 同事的對話框放大幾倍，一樣要重新整理
     stick: [50, 10],        // 虛擬搖桿的半徑、中間多少不算在走（px）
+    ease: [40, 3, 0.25],    // 每秒低於幾格、連續幾秒，解析度倍率就降多少。最低到 1，只降不升
   },
 };
 
@@ -314,6 +317,13 @@ resize();
 // ---- 打擊感 ----
 let freeze = 0, trauma = 0, sink = 0, sinkV = 0, punch = 0, slowLeft = 0, slowWait = 0, pace = 1, brace = 0;
 const kick = new THREE.Vector3(), facing = new THREE.Vector3(0, 0, 1);
+let buzzed = 0;
+function buzz() {                                             // 手機震一下，只有 Android 有，iPhone 的網頁不支援
+  const now = performance.now();
+  if (!phone || now - buzzed < 150) return;
+  buzzed = now;
+  navigator.vibrate?.(15);
+}
 
 // ---- 兩個選項：操作（手動、自動攻擊）和玩法（發洩、衝分）。手機只有自動攻擊，不看也不改存起來的那個；玩法預設衝分 ----
 const recall = (key, options, usual) => { try { const v = localStorage.getItem(key); return options.includes(v) ? v : usual; } catch { return usual; } };
@@ -337,7 +347,7 @@ function onEvent(ev) {                                        // 每個打中、
   const huge = ev.mass >= 28 || ev.kind === 'glass' && Math.max(ev.size.x, ev.size.z) > 0.6;   // 冰箱、事務機、鐵櫃、整片玻璃
   trauma += (huge ? 0.5 : 0.08) * near;
   if (!huge || near < 0.5) return;
-  punch = 1;
+  punch = 1; buzz();
   if (slowWait <= 0) { slowLeft = TUNE.slowTime; slowWait = pilot ? TUNE.auto.slowEvery : TUNE.slowEvery; }
 }
 
@@ -347,7 +357,7 @@ const weapons = createWeapons({ THREE, RAPIER, world, scene, breaking, on: onEve
     trauma += shake;
     kick.addScaledVector(facing, push).clampLength(0, 0.5);
     if (weight > 0.6) brace = TUNE.brace[1];
-    if (down) { sink = down; sinkV = 0; punch = Math.max(punch, Math.min(1, down * 2)); }   // 跳下來砸在地上：鏡頭往下沉再彈回來
+    if (down) { sink = down; sinkV = 0; punch = Math.max(punch, Math.min(1, down * 2)); buzz(); }   // 跳下來砸在地上：鏡頭往下沉再彈回來
   } });
 hero.add(weapons.rig);
 const cleanup = createCleanup({ THREE, scene, solids, boxes, propMat, breaking, people, weapons, effects, chaos, rush, cue: ev => voices.play(ev) });   // 同事收拾
@@ -523,6 +533,7 @@ const stale = () => goal === 'rush' && acted && !(rush.on && rush.hands === hand
 const cueNow = () => cueText((keysAim && !pilot ? '按 Enter ' : '點一下') + (stale() ? '換一間新辦公室，開始新的一局' : !started ? '開始' : rush.on && goal === 'vent' ? '繼續砸，這局不計分' : '繼續'));
 function enter(byKeys) {                                      // 在選單按了開始或繼續
   if (stale()) return location.reload();
+  if (phone && /Android/.test(navigator.userAgent)) document.documentElement.requestFullscreen?.({ navigationUI: 'hide' }).catch(() => {});   // 進不去就算了。iPhone 和 iPad 不要用：往下滑會離開全螢幕，跟搖桿衝突
   if (pilot) { sound.unlock(phone); play(); } else if (byKeys) startByKeys(); else start();   // 自動攻擊不用滑鼠，不鎖定
 }
 // 選單上的三排按鈕。操作和玩法只是先選好，按了開始或繼續才算數；主角馬上換
@@ -577,6 +588,7 @@ function play() {
   told = hands;
   if (goal === 'rush') rush.arm(hands); else rush.cancel();
   playing = started = true;
+  byId('install').hidden = true;                              // 只在開始畫面出現
   applyMute();
 }
 function pause() {
@@ -731,6 +743,8 @@ byId('default').onclick = () => { listening = null; binds = Object.fromEntries(A
 byId('menu').onclick = e => { if (rush.over || !byId('panel').hidden || e.target.closest('button, #modes, #extras')) return; moveCross(...placeOf(e)); enter(false); };
 for (const id of ['mute', 'music']) byId(id).onclick = () => ACTIONS.find(a => a.id === id).down();   // 手機沒有鍵盤，暫停畫面上有這三個按鈕
 byId('reset').onclick = () => location.reload();
+// standalone 只有 iPhone 和 iPad 有，從主畫面打開時是 true。LINE 這類 App 裡的瀏覽器沒有「加入主畫面」，只認 Safari（Version）和 Chrome（CriOS）
+byId('install').hidden = !(phone && navigator.standalone === false && /(Version|CriOS)\//.test(navigator.userAgent));
 applyMute();
 showKeys();
 cueNow();
@@ -890,30 +904,43 @@ animate(0, 0);
 // Safari 的時鐘只準到 1 毫秒，所以累加一整秒再平均；最低是最慢的那一秒。繪圖只算到把指令交給顯示卡，顯示卡自己畫多久量不到
 const gauge = !asked.has('fps') ? null : (() => {
   const box = document.createElement('div'), fresh = () => ({ frames: 0, time: 0, calc: 0, draw: 0 }), whole = fresh(), add = (to, from) => { for (const k in to) to[k] += from[k]; };
-  let second = fresh(), low = Infinity, counting = false;
+  const rate = s => (s.frames ? (s.frames / s.time).toFixed(1) : '-'), cost = (s, k) => `${s.frames ? (s[k] / s.frames).toFixed(1) : '-'}ms`;
+  let second = fresh(), worst = fresh(), counting = false;    // worst：最慢的那一秒，看它的計算和繪圖就知道慢在哪
   box.id = 'fps';
   document.body.append(box);
   function show(now) {
-    const { frames, time, calc, draw } = whole, fixed = (v, digits = 1) => (frames ? v.toFixed(digits) : '-');
-    box.textContent = [`現在 ${now}`, `平均 ${fixed(frames / time)}`, `最低 ${fixed(low)}`, `計算 ${fixed(calc / frames)}ms`, `繪圖 ${fixed(draw / frames)}ms`, `時間 ${fixed(time, 0)}秒`, `倍率 ${renderer.getPixelRatio()}`, `${view.w}×${view.h}`].join('\n');
+    box.textContent = [`現在 ${now}`, `平均 ${rate(whole)}`, ` 計算 ${cost(whole, 'calc')}`, ` 繪圖 ${cost(whole, 'draw')}`, `最低 ${rate(worst)}`, ` 計算 ${cost(worst, 'calc')}`, ` 繪圖 ${cost(worst, 'draw')}`,
+      `時間 ${whole.time.toFixed(0)}秒`, `倍率 ${renderer.getPixelRatio()}`, `${view.w}×${view.h}`].join('\n');
   }
   show('-');
   return function count(time, calc, draw) {                   // 每格叫一次，毫秒。暫停和結算時不會叫
     if (!counting && acted) { counting = true; second = fresh(); }   // 動之前的不算
     add(second, { frames: 1, time: time / 1000, calc, draw });
     if (second.time < 1) return;
-    const fps = second.frames / second.time;
-    if (counting) { add(whole, second); low = Math.min(low, fps); }
+    if (counting) { add(whole, second); if (!worst.frames || second.frames / second.time < worst.frames / worst.time) worst = second; }
+    show(rate(second));
     second = fresh();
-    show(fps.toFixed(1));
   };
 })();
+// 手機的保險：有的手機比較慢，跑不動就自己降解析度。iPhone 開低耗電模式時瀏覽器鎖在 30 格，也會降
+let frames = 0, span = 0, slow = 0;                           // 這一秒畫了幾格、過了幾秒，已經連續慢了幾秒
+function ease(time) {
+  const [least, seconds, less] = TUNE.phone.ease, ratio = renderer.getPixelRatio();
+  frames++; span += time;
+  if (span < 1) return;
+  slow = frames / span < least ? slow + 1 : 0;
+  frames = span = 0;
+  if (slow < seconds || ratio <= 1) return;
+  slow = 0;
+  renderer.setPixelRatio(Math.max(1, ratio - less));
+}
 let last = performance.now();
 renderer.setAnimationLoop(now => {
   const gap = now - last, real = Math.min(1 / 30, gap / 1000), dt = Math.max(1 / 240, real), begun = performance.now();   // 一格最多算 1/30 秒，遊戲和倒數都用這個上限
   last = now;
   if (playing && rush.step(real)) finish();                   // 倒數用真實時間，停頓和慢動作都照走。低於 30 格時遊戲會變慢，倒數也跟著慢，一局玩到的份量才一樣
   if (started && !playing) { animate(0, 0); renderer.render(scene, camera); return; }   // 暫停。還沒開始的時候，辦公室照常上班
+  if (phone && playing) ease(gap / 1000);
   slowWait -= dt;
   let gameDt = 0;
   if (freeze > 0) { freeze -= dt; effects.step(dt * 0.3); }   // 停頓時閃光還是要慢慢散開
