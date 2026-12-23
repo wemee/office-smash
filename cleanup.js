@@ -157,8 +157,8 @@ function survey() {
   for (const zone of zones) {
     zone.broken = zone.need = 0;
     for (const rec of zone.items) { const n = need(rec); if (n && !stuck(rec)) { zone.need++; if (n === 2) zone.broken++; } else if (rec.tries && clock - rec.placed > 5 && settled(rec)) rec.tries = 0; }
-    if (zone.need > zone.was && !zone.carrier) zone.last = Math.max(zone.last, clock - 1);   // 又多了：重新等安靜
-    zone.was = zone.need;
+    if (zone.broken > zone.was && !zone.carrier) zone.last = Math.max(zone.last, clock - 1);   // 又多壞了：重新等安靜。只看壞掉的，不然抖來抖去的桌子會一直重等
+    zone.was = zone.broken;
     if (zone.crate?.broken) zone.crate = null;
     if (zone.mended && zone.broken && zone.struck) { zone.mended = false; if (++zone.smashes >= TUNE.smashes) { zone.smashes = 0; furious.push(zone); } }
   }
