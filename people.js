@@ -184,7 +184,7 @@ CREW.forEach((look, i) => {
   const p = { id: i, voice: VOICE[i] ?? i, size, build, joint: JOINT.map((j, b) => vec(j.x * (PARENT[b] ? 1 : build.wide), j.y, j.z)), pal: null, duo: !!build.who, side: 1, v: 0, chase: 0, scold: 0, preach: 5, answer: 0, away: false, flat: 1, flatV: 0, trod: 0, body, collider, x: 0, y: 0, z: 0, yaw: 0, state: 'work', t: 0, until: 0, fear: 0, sitting: false, mug: false,
     brave: i % 5 === 4 || i === 7, thrower: i % 3 === 1, hider: i % 3 === 0, pace: build.pace || 0.9 + srnd() * 0.25, phase: srnd() * 9, stride: 0,
     seat: null, goal: { x: 0, z: 0, yaw: 0, act: 'wait', time: 5 }, path: [], step: 0, pending: false, lost: false, climb: false, deadline: 0, mate: null,
-    look: { x: 0, z: 0, until: -1 }, push: vec(), hush: 0, job: null, tool: null, haste: 2, nerve: 3, windup: 0, foe: false, ko: false, chatter: rand(2, 9),   // job：cleanup.js 派的工作｜tool：手上的 broom、box｜nerve：主角多近就跑｜foe、ko：紙屑大戰時正在參戰、被丟倒了躺到這一波結束
+    look: { x: 0, z: 0, until: -1 }, push: vec(), hush: 0, job: null, tool: null, haste: 2, nerve: 3, windup: 0, foe: false, ko: false, low: false, panic: false, shun: 1, hop: 0, chatter: rand(2, 9),   // job：cleanup.js 派的工作｜tool：手上的 broom、box｜nerve：主角多近就跑｜foe、ko：紙屑大戰時正在參戰、被丟倒了躺到這一波結束｜low：蹲在掩護後面｜panic：舉手逃跑｜shun：找路時離主角幾公尺就繞開｜hop：正在側閃，還剩幾秒
      thud: 0, rag: null, stars: 0,
     off: vec(0, 0.7, 0), q: Array.from({ length: BONES }, () => new THREE.Quaternion()), at: Array.from({ length: BONES }, () => vec()), wq: Array.from({ length: BONES }, () => new THREE.Quaternion()) };
   for (const [bone, x, y, z, w, h, d, color] of outfit(look, build)) cubes.push({ p, bone, color, mug: false, tool: null, local: new THREE.Matrix4().makeScale(w, h, d).setPosition(x, y, z) });
@@ -295,7 +295,7 @@ function search(p, gx, gz, limit) {                           // A*，會繞開�
   round++; heapSize = 0;
   seen[start] = round; score[start] = 0; from[start] = -1; push(start, 0);
   let found = false;
-  const shun = war && p.foe ? 1 : BUSY[p.state] ? 3.6 : 2.5;   // 參戰的就是要靠過來。 收拾的人繞遠一點：主角 3 公尺內他們就會嚇跑
+  const shun = war && p.foe ? p.shun : BUSY[p.state] ? 3.6 : 2.5;   // 參戰的看 paper.js：前鋒直接靠過來，包抄和逃跑的繞開。收拾的人繞遠一點：主角 3 公尺內他們就會嚇跑
   while (heapSize) {
     const i = pop();
     if (i === goal) { found = true; break; }
@@ -399,14 +399,14 @@ const camZ = z => (z >= -5 ? clamp(z, -1.5, 10.6) : z > -8 ? -1.5 + (z + 5) * 6.
 const WEIGHT = { chat: 0, reply: 0, back: 1, seatless: 1, scared: 2, stick: 3, call: 3, angry: 3, dizzy: 3, hurt: 4, stomp: 4, sweep: 1, haul: 1, bossed: 1, fresh: 2, boss: 2, stop: 2, swept: 4, crash: 4, rage: 4 };
 const SPILLED = { broom: 'swept', box: 'crash' };             // 手上拿著這個時被打，喊的話不一樣
 let lastLine = '';
-function say(p, mood) {                                       // 畫面外的不說；滿了就換掉比較不重要的
+function say(p, mood, line) {                                 // 畫面外的不說；滿了就換掉比較不重要的。line：指定要說的話，沒給就從 LINES 抽
   if (Math.abs(p.x - px) > 7 || p.z - pz < -7 || p.z - pz > 3.5) return;
   let b = bubbles.find(b => b.p === p) ?? bubbles.find(b => !b.p);
   if (!b) { b = bubbles.reduce((a, c) => (c.weight < a.weight || c.weight === a.weight && c.t > a.t ? c : a)); if (b.weight > WEIGHT[mood] || b.t < 0.7) return; }
   if (b.p === p && b.t < 0.8 && b.weight >= WEIGHT[mood]) return;
   const unsaid = list => pick(list.filter(l => l !== lastLine && !(p.id === DENNIS && l.includes('丹尼斯')) && !bubbles.some(o => o.p && o.text === l)));
   const own = TALK[p.build.who]?.[mood], team = !p.duo && TEAM[PMS.has(p.id) ? 'pm' : 'dev'][mood];
-  const text = own ? unsaid(own) : team && Math.random() < 0.5 && unsaid(team) || unsaid(LINES[mood]);
+  const text = line ?? (own ? unsaid(own) : team && Math.random() < 0.5 && unsaid(team) || unsaid(LINES[mood]));
   if (!text) return;                                          // 不要兩個人同時講一樣的話；都講過了就不說
   lastLine = text;
   const t = texture(text, mood);
@@ -441,11 +441,11 @@ function emit(type, p, pos, dir, strength, more) {
   on({ type, kind: 'person', fx: [], pos: { x: pos.x, y: pos.y, z: pos.z }, dir: { x: dir.x, y: dir.y, z: dir.z }, strength: clamp(strength), size: { x: 0.5, y: 1.7, z: 0.3 }, color: CREW[p.id][3], mass: TUNE.mass, voice: p.voice, ...more });
 }
 let quiet = 0;
-function yell(p, mood, strength = 0.7, chance = 0.6) {
+function yell(p, mood, strength = 0.7, chance = 0.6, line) {
   if (clock < p.hush || mood !== 'hurt' && clock < quiet) return;   // 不要全部的人同一瞬間叫
   p.hush = clock + rand(0.8, 1.4); quiet = clock + 0.15;
   emit('yell', p, p.at[HEAD], UP, strength, { mood: mood === 'rage' ? 'angry' : mood });
-  if (Math.random() < chance) say(p, mood === 'hurt' && SPILLED[p.tool] || mood);
+  if (Math.random() < chance) say(p, mood === 'hurt' && SPILLED[p.tool] || mood, line);
 }
 function noise(x, z, loud) {                                  // 附近的人被嚇到
   terror = Math.min(1, terror + loud * 0.15);
@@ -1014,6 +1014,7 @@ function spread(dt) {                                         // 站著的人互
       shove(p, ax * k, az * k);
       if (!war && p.state !== 'stumble' && p.state !== 'getup' && Math.hypot(pvx, pvz) > 0.8) { p.push.set(ax, 0, az).setLength(2.4); p.fear += 0.12; setState(p, 'stumble', 0.5); if (Math.random() < 0.4) yell(p, 'scared', 0.35, 0.5); }
     }
+    if (p.hop > 0) { p.hop -= dt; shove(p, p.push.x * dt, p.push.z * dt); }
     if (p.state === 'stumble') { const k = dt * Math.max(0, 1 - p.t / 0.5); shove(p, p.push.x * k, p.push.z * k); }
   }
 }
@@ -1031,8 +1032,8 @@ function kickChairs(p) {                                      // 逃跑時撞開
 const volley = { gap: 1.5 };                                  // 全部的人合起來，至少隔幾秒才丟一顆。衝分時 cleanup.js 會改短
 let nextThrow = 0;
 const mayThrow = () => clock > nextThrow;
-function lob(p) {                                             // 收拾用：叫這個人丟一顆，輪不到就回傳 false
-  if (!mayThrow() || p.windup || walled(p.x, p.z, px, pz)) return false;
+function lob(p, now) {                                        // 收拾用：叫這個人丟一顆，輪不到就回傳 false。now：不用等輪到
+  if (!now && !mayThrow() || p.windup || walled(p.x, p.z, px, pz)) return false;
   nextThrow = clock + volley.gap; p.windup = 0.001;
   return true;
 }
@@ -1196,7 +1197,7 @@ function pose(p, dt) {
     arm(0, -0.75, -0.02, -0.85 + (busy ? Math.sin(t * 19) * 0.1 : 0)); arm(1, busy ? -0.75 : -1.6, -0.02, busy ? -0.85 + Math.sin(t * 23 + 1) * 0.1 : -1.9);
     leg(0, -1.55, 1.5); leg(1, -1.55, 1.5);
   } else if ((state === 'go' || state === 'run' || state === 'haul') && !p.pending || state === 'stick' && p.v > 0.3) {
-    const w = p.stride, c = Math.sin(w), run = state === 'run' || state === 'stick' && p.v > 2, k = run ? 0.95 : state === 'haul' && p.haste > 2 ? 0.7 : 0.5;
+    const w = p.stride, c = Math.sin(w), run = state === 'run' || state === 'haul' && p.panic || state === 'stick' && p.v > 2, k = run ? 0.95 : state === 'haul' && p.haste > 2 ? 0.7 : 0.5;
     rate = 28; lean = run ? 0.22 : 0.05; hip = 0.68 + Math.abs(Math.cos(w)) * (run ? 0.09 : 0.025);
     leg(0, c * k - lean, 0.1 + Math.max(0, Math.cos(w)) * k); leg(1, -c * k - lean, 0.1 + Math.max(0, -Math.cos(w)) * k);
     if (run && p.pal) { arm(0, -1.5 + c * 0.2, -0.05, -0.15); arm(1, -1.5 - c * 0.2, -0.05, -0.15); nod = -0.05; }   // 伸手追過去
@@ -1230,6 +1231,7 @@ function pose(p, dt) {
     arm(0, -1.5 + c * 0.95, 0.1, -0.4); arm(1, -1.5 - c * 0.95, 0.1, -0.4);
   } else if (state === 'toil' && p.goal.act === 'aim') {      // 丟紙屑：手上捏一團，等時機
     if (p.windup) { rate = 24; const k = p.windup < 0.3; arm(0, k ? -2.9 : -0.8, 0.15, k ? -1.3 : -0.1); arm(1, k ? -1.2 : 0.3, 0.3, -0.3); lean = k ? -0.15 : 0.25; leg(1, k ? 0 : 0.35, 0.1); }
+    else if (p.low) { hip = 0.3; lean = 0.32; nod = -0.05; leg(0, -2.1, 2.45, 0.15); leg(1, -1.75, 2.35, 0.15); arm(0, -1.1 + Math.sin(t * 9) * 0.12, 0.05, -1.7, 0.4); arm(1, -0.9, 0.05, -1.7, 0.4); }   // 蹲在桌子後面捏紙團
     else { arm(0, -1.1 + Math.sin(t * 9) * 0.12, 0.05, -1.7, 0.4); arm(1, -1.1 - Math.sin(t * 9) * 0.12, 0.05, -1.7, 0.4); hip = 0.66; lean = 0.12; tilt = Math.sin(t * 5) * 0.05; }
   } else if (state === 'angry' || state === 'toil' && p.goal.act === 'boss') {   // 插腰，偶爾伸手指人
     const point = Math.sin(t * 1.1) > 0.35;
@@ -1250,6 +1252,7 @@ function pose(p, dt) {
   if (p.mug && !p.sitting && state !== 'run') arm(1, state === 'idle' && Math.sin(t * 0.8) > 0.75 ? -1.35 : -0.55, 0, state === 'idle' && Math.sin(t * 0.8) > 0.75 ? -1.75 : -1.1);
   if (p.tool === 'box') { arm(0, -0.95, -0.03, -0.5); arm(1, -0.95, -0.03, -0.5); if (state === 'haul') lean = -0.06; }   // 抱著紙箱，身體往後仰
   else if (p.tool === 'broom' && state === 'haul') { arm(0, -0.15, 0.05, -1.1); arm(1, -0.6, -0.15, -1.1, 0.55); }           // 掃把提在身前，剛好離地
+  if (p.hop > 0) { rate = 26; sway = (p.push.x * Math.cos(p.yaw) - p.push.z * Math.sin(p.yaw) > 0 ? -1 : 1) * 0.42; hip -= 0.06; }   // 側閃：身體往旁邊倒
   goal[TORSO].setFromEuler(e1.set(lean, p.yaw + twist, sway, 'YXZ'));
   euler(HEAD, nod - lean * 0.6, look, tilt, 'YXZ');
   if (p.climb && (state === 'go' || state === 'run' || state === 'haul' || state === 'stick') && map[cellAt(p.x, p.z)] === FURNITURE) hip += 0.5;   // 翻過家具
@@ -1420,7 +1423,9 @@ function flinch(p, x, z, time) {                              // 被丟中沒倒
   p.push.set(x, 0, z).setLength(1.4); p.sitting = p.mug = p.pending = false; p.windup = 0;
   setState(p, 'stumble', time);
 }
-function floor(p, vx, vy, vz) { p.ko = true; knock(p, vx, vy, vz, rand(4, 8)); }   // 倒地，躺到 rise()
+function dodge(p, x, z) { p.push.set(x, 0, z).setLength(2.6); p.hop = 0.3; }   // 紙屑飛過來：往 (x, z) 閃一步，手上的事照做
+function cover(x, z, tx, tz) { const d = Math.hypot(tx - x, tz - z) || 1; return map[cellAt(x + (tx - x) / d * 0.55, z + (tz - z) / d * 0.55)] === FURNITURE; }   // 站在 (x, z)，朝 (tx, tz) 那邊有沒有貼著桌子、櫃子
+function floor(p, vx, vy, vz) { p.ko = true; p.hop = 0; knock(p, vx, vy, vz, rand(4, 8)); }   // 倒地，躺到 rise()
 function rise() { for (const p of people) if (p.ko) { p.ko = false; if (p.rag && p.state === 'down') p.until = p.t + rand(0, 0.5); } }   // 還在飛的，落地之後自己會站起來
 
 // ---- 給 weapons.js 用：抓起來、噴滅火器 ----
@@ -1487,7 +1492,7 @@ return {
   big, slim, drops, volley, send, release, lob, say, yell, litter, walled, taken, wander,
   calm: p => !!CALM[p.state], busy: p => !!BUSY[p.state],
   // 紙屑大戰（paper.js）用的
-  enclose, place, flinch, floor, rise, launch, thrown, sightline, indoors, emit, open: () => open.subarray(0, openCount),
+  enclose, place, flinch, dodge, cover, floor, rise, launch, thrown, sightline, indoors, emit, open: () => open.subarray(0, openCount),
   refresh() { dirty = true; },                                // 家具放回去了，路線圖要重算
   // 地圖：一格多大、格子編號和座標互換、牆、開場時的地圖、走得到的格子
   grid: { CELL, W, D, N, cellAt, cellX, cellZ, walls, planned, reached, WALL },
