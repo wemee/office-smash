@@ -43,7 +43,8 @@ const makeVoice = (i, p = (i * 7 % 16) / 15, q = (i * 11 % 16) / 15) => ({
   breath: [0.03, 0.02, 0.22, 0.06][(i + (i >> 2)) % 4],
   vib: 4.6 + 3.2 * q,
 });
-const VOICES = Array.from({ length: 16 }, (_, i) => makeVoice(i)), ME = makeVoice(5, 0.3, 0.4);
+const VOICES = Array.from({ length: 16 }, (_, i) => makeVoice(i)), HERO = { man: makeVoice(5, 0.3, 0.4), woman: makeVoice(5, 0.78, 0.6) };
+let ME = HERO.man;
 VOICES[14] = makeVoice(14, 0.05); VOICES[15] = makeVoice(15, 0.92);   // 形影不離的兩位（people.js 的 DUO）：低沉的師父、高高細細的徒弟
 
 // 各種情緒：words 抽音節；count 幾個音節；time 總長（秒）；curve(u) 整句的音高走勢（半音）；zig 每個音節亂跳多少；slide 每個音節往下滑多少
@@ -560,6 +561,7 @@ return {
     load().catch(e => { clearInterval(timer); console.warn('人聲與音樂載入失敗', e); });
   },
   play,
+  setHero(who) { ME = HERO[who] ?? HERO.man; },               // 主角是男生還是女生
   setRage(r) { rage = clamp(num(r, 0), 0, 1); },
   setListener(x, z) { lx = num(x, lx); lz = num(z, lz); },
   // 慢動作：聲音跟著變低變慢（和 sound.js 同一個比例）；音樂不改拍子，只變悶

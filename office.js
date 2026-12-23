@@ -348,7 +348,7 @@ function dress(x, z, rot, w) {
   if (rnd() < 0.55) at(pick([tower, tower, bin])(), -s * (w / 2 - 0.22), 0, 0.36);
 }
 // 一組辦公桌。n = 每側幾個位子；vertical = 沿 z 方向排；both = 面對面
-function desks(cx, cz, n, { seat = 1.2, vertical = false, both = true, pair = false } = {}) {   // pair：靠自己這側最右邊兩張椅子併在一起
+function desks(cx, cz, n, { seat = 1.2, vertical = false, both = true, pair = false, who: owner } = {}) {   // pair：靠自己這側最右邊兩張椅子併在一起。who：固定給誰坐
   const depth = both ? 1.35 : 0.72, rows = both ? 2 : 1;
   if (vertical) table(cx, cz, depth, n * seat, { nx: rows, nz: n }); else table(cx, cz, n * seat, depth, { nx: n, nz: rows });
   for (let i = 0; i < n; i++) {
@@ -357,12 +357,12 @@ function desks(cx, cz, n, { seat = 1.2, vertical = false, both = true, pair = fa
       const mon = both ? s * 0.18 : -0.2, seatOff = s * (depth / 2 + 0.3);
       if (vertical) {
         monitor(cx + mon, cz + along, s * Math.PI / 2);
-        chair(cx + seatOff, cz + along, s > 0 ? -Math.PI / 2 : Math.PI / 2, C.black, true);
+        chair(cx + seatOff, cz + along, s > 0 ? -Math.PI / 2 : Math.PI / 2, C.black, true, owner);
         dress(cx, cz + along, s * Math.PI / 2, seat);
       } else {
         monitor(cx + along, cz + mon, s > 0 ? 0 : Math.PI);
-        const who = pair && s > 0 ? ['big', 'slim'][i - n + 2] : undefined;
-        chair(cx + along + (who === 'big' ? 0.3 : who ? -0.22 : 0), cz + seatOff, s > 0 ? 0 : Math.PI, C.black, true, who);
+        const who = pair && s > 0 ? ['big', 'slim'][i - n + 2] : owner;
+        chair(cx + along + (who === 'big' ? 0.3 : who === 'slim' ? -0.22 : 0), cz + seatOff, s > 0 ? 0 : Math.PI, C.black, true, who);
         dress(cx + along, both ? cz : cz - depth / 2, s > 0 ? 0 : Math.PI, seat);
       }
     }
@@ -437,7 +437,7 @@ block(-2.95, -0.75, -2.35, -0.15);                                // 書架柱
 thing(-2.2, 1.0, -0.45, 0.26, 0.04, 0.6, C.oak, { mass: 4, anchored: true, ...board });
 for (let i = 0; i < 6; i++) thing(-2.2, 1.045, -0.65 + i * 0.08, 0.18, between(0.2, 0.25), 0.075, pick([0x3b5a7a, 0xe9e4d8, 0x7a3b3b, 0x34383c]), { mass: 0.8, kind: 'paper', fx: ['paper'] });
 partition(0.42, 2.1, -0.95, 2.1);                                  // 總監
-desks(-0.3, 2.52, 1, { both: false });
+desks(-0.3, 2.52, 1, { both: false, who: 'dennis' });               // 丹尼斯坐這裡
 partition(-5.4, 2.1, -3.43, 2.1);                                  // 董事長
 partition(-3.4, 2.1, -3.4, 3.05);
 desks(-4.45, 2.52, 1, { both: false, seat: 1.5 });

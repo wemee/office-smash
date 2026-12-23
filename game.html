@@ -85,6 +85,7 @@
     <div id="modes">
       <div><span>操作</span><button data-hands="manual">手動</button><button data-hands="auto">自動攻擊</button></div>
       <div><span>玩法</span><button data-play="vent">發洩</button><button data-play="rush">衝分</button></div>
+      <div><span>主角</span><button data-hero="man">男</button><button data-hero="woman">女</button></div>
     </div>
     <p id="cue"></p><p id="ways"></p><button id="setup">操作設定</button></div>
   <div id="panel" hidden>
@@ -188,6 +189,9 @@ function limb(w, h, d, color, x, y, z, parent = hero) {       // 軸心在上緣
 const torso = limb(0.46, 0.6, 0.26, 0x2f6fde, 0, 1.3, 0);
 limb(0.32, 0.32, 0.32, 0xf0c39b, 0, 1.64, 0);
 limb(0.34, 0.1, 0.34, 0x3a2a20, 0, 1.7, -0.01);
+const locks = new THREE.Group();                              // 女主角的頭髮：後面、垂到肩膀的兩側、瀏海，再加綁紅髮圈的馬尾。面向鏡頭時看兩側，背對時看馬尾
+for (const [w, h, d, x, y, z, color] of [[0.36, 0.26, 0.07, 0, 1.68, -0.17], [0.09, 0.5, 0.17, -0.2, 1.69, 0.08], [0.09, 0.5, 0.17, 0.2, 1.69, 0.08], [0.34, 0.06, 0.03, 0, 1.66, 0.17], [0.13, 0.08, 0.09, 0, 1.66, -0.24, 0xff2e63], [0.12, 0.46, 0.1, 0, 1.6, -0.29]]) limb(w, h, d, color ?? 0x3a2a20, x, y, z, locks);
+hero.add(locks);
 const legs = [-0.12, 0.12].map(x => limb(0.18, 0.7, 0.2, 0x33394a, x, 0.7, 0));
 const mark = new THREE.Mesh(new THREE.RingGeometry(0.36, 0.43, 40).rotateX(-Math.PI / 2), new THREE.MeshBasicMaterial({ color: 0xffffff, transparent: true, opacity: 0.45, depthWrite: false }));
 mark.position.y = 0.05;                                       // 腳下的白圈：人一多才知道自己是哪一個
@@ -230,7 +234,7 @@ const kick = new THREE.Vector3(), facing = new THREE.Vector3(0, 0, 1);
 // ---- 兩個選項：操作（手動、自動攻擊）和玩法（發洩、衝分）。手機預設自動攻擊＋衝分 ----
 const recall = (key, options, usual) => { try { const v = localStorage.getItem(key); return options.includes(v) ? v : usual; } catch { return usual; } };
 const phone = matchMedia('(pointer: coarse)').matches;
-let hands = recall('office-hands', ['manual', 'auto'], phone ? 'auto' : 'manual'), goal = recall('office-play', ['vent', 'rush'], phone ? 'rush' : 'vent');
+let hands = recall('office-hands', ['manual', 'auto'], phone ? 'auto' : 'manual'), goal = recall('office-play', ['vent', 'rush'], phone ? 'rush' : 'vent'), role = recall('office-hero', ['man', 'woman'], 'man');
 let pilot = hands === 'auto', acted = false;                  // pilot：自動攻擊｜acted：這間辦公室動過了沒
 const spot = new THREE.Vector3();
 const rush = createRush({ menu: document.getElementById('menu'), onAgain: () => location.reload(),
@@ -434,7 +438,7 @@ function enter(byKeys) {                                      // 在選單按了
   if (stale()) return location.reload();
   if (pilot) { sound.unlock(); play(); } else if (byKeys) startByKeys(); else start();   // 自動攻擊不用滑鼠，不鎖定
 }
-// 選單上的兩排按鈕。只是先選好，按了開始或繼續才算數
+// 選單上的三排按鈕。操作和玩法只是先選好，按了開始或繼續才算數；主角馬上換
 const picks = [...document.querySelectorAll('#modes button')];
 picks.find(b => b.dataset.play === 'rush').textContent = `衝分 ${rush.TUNE.time} 秒`;
 function choose(key, value) {
@@ -443,14 +447,16 @@ function choose(key, value) {
     const changed = hands !== value;
     hands = value; pilot = arsenal.pilot = hands === 'auto';
     if (changed) { arsenal.ready = false; aimWith(pilot); tip.classList.toggle('hold', holding = false); tip.textContent = say(tipText = usage()); }
-  } else goal = value;
+  } else if (key === 'play') goal = value;
+  else role = value;
+  locks.visible = role === 'woman'; voices.setHero(role);
   document.body.classList.toggle('rush', goal === 'rush');
-  for (const b of picks) b.setAttribute('aria-pressed', (b.dataset.hands ?? b.dataset.play) === (b.dataset.hands ? hands : goal));
+  for (const b of picks) b.setAttribute('aria-pressed', [hands, goal, role].includes(Object.values(b.dataset)[0]));
   writeHint(); cueNow();
 }
 for (const b of picks) b.onclick = () => {
   b.blur();                                                   // 不然接著按 Enter 會按到這顆按鈕，不是開始
-  const key = b.dataset.hands ? 'hands' : 'play', value = b.dataset[key];
+  const [[key, value]] = Object.entries(b.dataset);
   try { localStorage.setItem(`office-${key}`, value); } catch { /* 瀏覽器不給存，下次就用預設的 */ }
   choose(key, value);
 };

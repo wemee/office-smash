@@ -73,7 +73,8 @@ const TEAM = {
     stomp: ['不要在我頭上|點擊觸發！'],
   },
 };
-const PMS = new Set([1, 2, 4, 5, 7, 8, 10]);                  // CREW 裡誰是 PM，其他是工程師。開場坐在 PM 區、工程師區的照座位，坐會議室的拿來湊男女平均
+const PMS = new Set([1, 2, 4, 5, 7, 8, 10]);                  // CREW 裡誰是 PM，其他是工程師。開場坐在 PM 區、工程師區的照座位，坐會議室的拿來湊人數
+const DENNIS = 4;                                             // 主管，也是 PM，坐總監那張桌子（office.js 標 dennis）。別人會提到他，他自己不說那些話
 // 形影不離的兩位（DUO）有自己的台詞：胖的自稱「師父」、三句不離股票；瘦的都喊他「師父」。沒寫到的情緒就用上面的
 // call：她離太遠時兇她回來，stick：她追回去的路上，reply：他聊股票時她接話
 const TALK = {
@@ -104,18 +105,18 @@ const TALK = {
   },
 };
 
-// 髮型、髮色、膚色、上衣、下身，再加配件。全部是虛構的，跟座位也沒有關係
+// 髮型、髮色、膚色、上衣、下身，再加配件。造型都是虛構的。PM 和工程師（見 PMS）各 7 人，都是 4 女 3 男，不含最後兩位
 const CREW = [
   ['short', 0x23262b, 0xf0c39b, 0x8b9299, 0x33394a, 'hood', 'phones', 0xd8483e],
   ['bob', 0x6b4128, 0xf4cfae, 0xf6f4ee, 0x2b3a55, 'skirt', 'glasses', 'badge'],
-  ['spiky', 0x1e2024, 0xd69c6e, 0x4fa36b, 0x41608f, 'tee'],
+  ['long', 0x4a2c1a, 0xd69c6e, 0x4fa36b, 0x41608f, 'tee'],
   ['pony', 0x3a2a20, 0xf0c39b, 0xe58fa8, 0xd8c7a0, 'skirt', 'open'],
-  ['side', 0x2a2d31, 0xe8b78e, 0xf6f4ee, 0x2a2d31, 'tie', 'glasses', 0xb3202a],
-  ['curly', 0xa8552a, 0xf4cfae, 0xf3c83a, 0x41608f, 'tee'],
+  ['side', 0x2a2d31, 0xe8b78e, 0xf6f4ee, 0x2a2d31, 'tie', 'glasses', 0xb3202a],   // 丹尼斯
+  ['spiky', 0x1e2024, 0xf4cfae, 0xf3c83a, 0x41608f, 'tee'],
   ['long', 0x1e2024, 0xe8b78e, 0x2f8f8a, 0x24272b, 'badge'],
   ['buzz', 0x3a2a20, 0x8d5a3a, 0x2b4a8a, 0xc4a878, 'tee', 'badge'],
   ['bun', 0x8a6a55, 0xf0c39b, 0x7a5fb5, 0x7a5fb5, 'skirt', 'glasses'],
-  ['beanie', 0x3f8fc4, 0xd69c6e, 0xe0a63a, 0x41608f, 'hood'],
+  ['bob', 0x23262b, 0xd69c6e, 0xe0a63a, 0x41608f, 'hood', 'glasses'],
   ['bob', 0xe07fa8, 0xf4cfae, 0x24272b, 0x9a3b46, 'skirt', 'tee', 'phones', 0xf4f1ea],
   ['side', 0x9a9c9e, 0xe8b78e, 0x8fb4d8, 0x6b4a3a, 'vest', 'tie', 0x34506e],
   ['twin', 0x4a2c1a, 0xb87a4e, 0xf6f4ee, 0x34506e, 'stripes'],
@@ -173,11 +174,12 @@ function outfit([hair, hairColor, skin, top, bottom, ...extra], { who, wide, dee
   return list;
 }
 
+const VOICE = { 3: 11, 11: 3, 4: 12, 12: 4, 10: 13, 13: 10 };   // 嗓子（voices.js 的 VOICES）本來照編號，這幾個互換，男生才會比較低、女生比較高
 const people = [], cubes = [];                                // cubes：每個方塊屬於誰、哪一節、在那一節裡的位置
 CREW.forEach((look, i) => {
   const build = DUO[i] ?? PLAIN, size = build.size || 0.94 + srnd() * 0.11, body = world.createRigidBody(RAPIER.RigidBodyDesc.kinematicPositionBased());
   const collider = world.createCollider(RAPIER.ColliderDesc.capsule(0.55 * size, 0.24).setTranslation(0, 0.82 * size, 0).setSensor(true).setCollisionGroups(groups.person), body);
-  const p = { id: i, voice: i, size, build, joint: JOINT.map((j, b) => vec(j.x * (PARENT[b] ? 1 : build.wide), j.y, j.z)), pal: null, duo: !!build.who, side: 1, v: 0, chase: 0, scold: 0, preach: 5, answer: 0, away: false, flat: 1, flatV: 0, trod: 0, body, collider, x: 0, y: 0, z: 0, yaw: 0, state: 'work', t: 0, until: 0, fear: 0, sitting: false, mug: false,
+  const p = { id: i, voice: VOICE[i] ?? i, size, build, joint: JOINT.map((j, b) => vec(j.x * (PARENT[b] ? 1 : build.wide), j.y, j.z)), pal: null, duo: !!build.who, side: 1, v: 0, chase: 0, scold: 0, preach: 5, answer: 0, away: false, flat: 1, flatV: 0, trod: 0, body, collider, x: 0, y: 0, z: 0, yaw: 0, state: 'work', t: 0, until: 0, fear: 0, sitting: false, mug: false,
     brave: i % 5 === 4 || i === 7, thrower: i % 3 === 1, hider: i % 3 === 0, pace: build.pace || 0.9 + srnd() * 0.25, phase: srnd() * 9, stride: 0,
     seat: null, goal: { x: 0, z: 0, yaw: 0, act: 'wait', time: 5 }, path: [], step: 0, pending: false, lost: false, climb: false, deadline: 0, mate: null,
     look: { x: 0, z: 0, until: -1 }, push: vec(), hush: 0, job: null, tool: null, haste: 2, nerve: 3, windup: 0, chatter: rand(2, 9),   // job：cleanup.js 派的工作｜tool：手上的 broom、box｜nerve：主角多近就跑
@@ -258,7 +260,8 @@ function flood(start, grid, limit, visit) {                   // 從一格往外
   }
   return -1;
 }
-const free = i => map[i] < FURNITURE, nearFree = (x, z) => flood(cellAt(x, z), map, 900, free);
+const pocket = new Uint8Array(N);                             // 走不進去的小空隙，不能當成入口
+const free = i => map[i] < FURNITURE && !pocket[i], nearFree = (x, z) => flood(cellAt(x, z), map, 900, free);
 
 const heap = new Int32Array(N * 8), key = new Float32Array(N * 8);
 let heapSize = 0;
@@ -338,8 +341,10 @@ planned.set(map);
 const reached = new Uint8Array(N);                           // 有些位子被牆和桌子夾住，走不進去，就不派人坐
 const todo = [nearFree(SPOTS[11][0], SPOTS[11][1])];
 while (todo.length) { const i = todo.pop(); if (reached[i] || map[i] >= FURNITURE) continue; reached[i] = 1; todo.push(i - 1, i + 1, i - W, i + W); }
-const desks = seats.map(({ x, z, facing, who }) => ({ x, z, who, yaw: Math.PI - facing, owner: null, chair: chairs.find(c => Math.hypot(c.home.x - x, c.home.z - z) < 0.2) }))
-  .filter(s => reached[nearFree(s.x, s.z)]);
+const seatOf = ({ x, z, facing, who }) => ({ x, z, who, yaw: Math.PI - facing, owner: null, chair: chairs.find(c => Math.hypot(c.home.x - x, c.home.z - z) < 0.2) });
+const desks = seats.map(seatOf).filter(s => s.who !== 'dennis' && reached[nearFree(s.x, s.z)]);
+const throne = seats.filter(s => s.who === 'dennis').map(seatOf)[0];   // 丹尼斯的位子：右邊跟牆夾著一小塊空隙，要標起來，他才會從左邊進出
+if (throne) for (const todo = [nearFree(throne.x, throne.z)]; todo.length;) { const i = todo.pop(); if (reached[i] || !free(i)) continue; pocket[i] = 1; todo.push(i - 1, i + 1, i - W, i + W); }
 function usable(seat) {                                       // 椅子還在原地、沒倒
   if (!seat.chair) return true;
   const { box, home, broken } = seat.chair;
@@ -395,7 +400,7 @@ function say(p, mood) {                                       // 畫面外的不
   let b = bubbles.find(b => b.p === p) ?? bubbles.find(b => !b.p);
   if (!b) { b = bubbles.reduce((a, c) => (c.weight < a.weight || c.weight === a.weight && c.t > a.t ? c : a)); if (b.weight > WEIGHT[mood] || b.t < 0.7) return; }
   if (b.p === p && b.t < 0.8 && b.weight >= WEIGHT[mood]) return;
-  const unsaid = list => pick(list.filter(l => l !== lastLine && !bubbles.some(o => o.p && o.text === l)));
+  const unsaid = list => pick(list.filter(l => l !== lastLine && !(p.id === DENNIS && l.includes('丹尼斯')) && !bubbles.some(o => o.p && o.text === l)));
   const own = TALK[p.build.who]?.[mood], team = !p.duo && TEAM[PMS.has(p.id) ? 'pm' : 'dev'][mood];
   const text = own ? unsaid(own) : team && Math.random() < 0.5 && unsaid(team) || unsaid(LINES[mood]);
   if (!text) return;                                          // 不要兩個人同時講一樣的話；都講過了就不說
@@ -1253,6 +1258,7 @@ function step(dt, player, fighting = false) {
 for (let i = desks.length - 1; i > 0; i--) { const j = Math.floor(srnd() * (i + 1)); [desks[i], desks[j]] = [desks[j], desks[i]]; }
 desks.sort((a, b) => (a.who === 'guest') - (b.who === 'guest'));   // 另一間的椅子平常沒人坐，自己的椅子壞了才會去
 for (const p of [slim, big]) { const i = desks.findIndex(s => s.who === p.build.who); if (i >= 0) desks.unshift(...desks.splice(i, 1)); }   // 這兩個位子排到最前面
+if (throne) { desks.push(desks[DENNIS + 2]); desks[DENNIS + 2] = throne; }   // 下面第 i 個人拿第 i + 2 個位子
 people.forEach((p, i) => {
   i = p.duo ? i - 14 : i + 2;
   if (desks[i]) { p.seat = desks[i]; desks[i].owner = p; }
