@@ -648,14 +648,14 @@ function strayed(rec) {                                        // 離原位多�
   return [rec.home.distanceTo(rec.mesh.position), rec.first.turn.angleTo(rec.mesh.quaternion)];
 }
 // 紙屑大戰：桌子、櫃子要當掩護，不會壞也不會被推走。輕的照樣推得動、會掉下桌。
-// 另外補上看不見的擋板，只擋紙屑：桌子底下補滿（不然滾進去撿不到），玻璃和鎖住的門加高到跟牆一樣（畫面上只有 1.3 公尺，牆的碰撞是 6 公尺）
+// 另外補上看不見的擋板，只擋紙屑：桌子底下補滿（不然滾進去撿不到），玻璃和鎖住的門加高到跟牆一樣（畫面上只有 1.3 公尺，牆的碰撞是 6 公尺）。門的還要擋人，不然對著它跳就翻過去了
 function hold() {
-  const TALL = 6, board = (rec, x, y, z, w, h, d) => world.createCollider(RAPIER.ColliderDesc.cuboid(w / 2, h / 2, d / 2).setTranslation(x, y + h / 2, z).setDensity(0).setCollisionGroups((2 << 16) | 8), rec.body);   // 掛在它自己的剛體上，打到的人才認得出是哪一件
+  const TALL = 6, board = (rec, x, y, z, w, h, d, stops = 8) => world.createCollider(RAPIER.ColliderDesc.cuboid(w / 2, h / 2, d / 2).setTranslation(x, y + h / 2, z).setDensity(0).setCollisionGroups((2 << 16) | stops), rec.body);   // stops：擋誰，8 是紙屑，再加 4 主角、16 倒地的人。掛在它自己的剛體上，打到的人才認得出是哪一件
   sturdy = true;
   for (const rec of props) {
     const { box, home, mid, ext } = rec;
     if (!rec.anchored && rec.mass > HEAVY) { rec.body.setBodyType(RAPIER.RigidBodyType.Fixed, false); rec.body.sleep(); }   // 不要動 anchored：收拾和地圖會以為它是牆上的東西
-    if (rec.exit || rec.locked || rec.anchored && rec.clear) { const top = mid.y + ext.y; board(rec, mid.x, top, mid.z, ext.x * 2, TALL - home.y - top, ext.z * 2); }
+    if (rec.exit || rec.locked || rec.anchored && rec.clear) { const top = mid.y + ext.y; board(rec, mid.x, top, mid.z, ext.x * 2, TALL - home.y - top, ext.z * 2, rec.exit || rec.locked ? 8 | 4 | 16 : 8); }
     else if (rec.mass > HEAVY && box.mid.y - box.half.y < 0.3) {
       for (const { c, s } of rec.parts) { const gap = home.y + c[1] - s[1] / 2; if (gap > 0.05 && s[0] > 0.3 && s[2] > 0.3) board(rec, c[0], -home.y, c[2], s[0], gap, s[2]); }
     }
