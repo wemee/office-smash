@@ -25,6 +25,7 @@ const TUNE = {
   stars: [2, 4],            // 躺著冒星星幾秒
   hear: 8,                  // 幾公尺內聽得到砸東西
   calm: 0.075,              // 每秒消多少氣、多少害怕（怕滿是 1）
+  settle: 0.06,             // 停手後，全辦公室的緊張每秒退多少（最緊張是 1，約 14 秒後就不會看到主角就跑）
   bubbles: 4,               // 同時最多幾個對話框
   cling: 0.5, chase: 5.2,   // 形影不離的那位：貼多近（公尺）、追過去的速度
   door: 1,                  // 主角走到門多近，門會自己開（公尺）
@@ -857,10 +858,11 @@ function live(p, dt) {
       return;
     }
   }
-  if (BUSY[p.state]) {                                        // 收拾中的人比較大膽：聽到遠處在砸不怕，主角走到面前才跑
+  if (BUSY[p.state]) {                                        // 收拾中的人比較大膽：聽到遠處在砸不怕，剛砸完、主角走到面前才跑
     p.fear = Math.min(p.fear, 0.25);
     if (p.pal && p.pal.rag) { p.chatter = 0; return stick(p); }   // 師父被打飛了：掃把一丟就追過去
-    if (far < p.nerve && !walled(p.x, p.z, px, pz)) { p.fear = 0.5; yell(p, 'scared', 0.6, 0.6); return flee(p); }
+    const wary = terror > 0.15 || p.job?.kind === 'pelt' || p.job?.kind === 'rage';   // 緊張退了就繼續做事。丟紙屑、發火的一直都會躲
+    if (wary && far < p.nerve && !walled(p.x, p.z, px, pz)) { p.fear = 0.5; yell(p, 'scared', 0.6, 0.6); return flee(p); }
   }
   switch (p.state) {
     case 'haul': {
@@ -1189,7 +1191,7 @@ function step(dt, player, fighting = false) {
   clock += dt; frame++;
   const at = player.translation();
   pvx = clamp((at.x - px) / dt, -6, 6); pvz = clamp((at.z - pz) / dt, -6, 6); px = at.x; py = at.y; pz = at.z;
-  terror = Math.max(0, terror - 0.03 * dt);
+  terror = Math.max(0, terror - TUNE.settle * dt);
   if (dirty && clock > nextMap || clock > nextMap + 2) { refresh(); nextMap = clock + 0.7; }
   flyingThings();
   for (const p of people) { if (p.rag) tumble(p, dt); else live(p, dt); }
