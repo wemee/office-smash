@@ -7,7 +7,7 @@
 // menu：結算卡片放在哪個元素裡｜project({ x, y, z })：在畫面上的哪裡 [左, 上]，看不到就回傳 null｜onAgain：按了「再玩一局」
 function createRush({ menu, project, onAgain }) {
 
-// ---- 規則：全部在這張表。時間是真實的秒數，慢動作和打擊停頓不會變慢 ----
+// ---- 規則：全部在這張表。時間是真實的秒數，慢動作和打擊停頓不會變慢；只有電腦或手機跑不到每秒 30 格時，才跟著遊戲一起變慢 ----
 const TUNE = {
   time: 60, hurry: 10,                             // 一局幾秒（開始畫面的按鈕、最高分的 key 都跟著它）、剩幾秒開始變紅
   smash: kg => 10 * (1 + Math.round(kg / 2)),      // 砸壞東西，看多重
@@ -35,7 +35,7 @@ style.textContent = `
   .rushPop.big { font-size: 32px; color: #ffd257; }
   .rushPop.bad { font-size: 36px; color: #ff4b4b; }
   #result { display: grid; justify-items: center; gap: 16px; cursor: default; }
-  #result .sheet { box-sizing: border-box; width: min(430px, 92vw); padding: 22px 28px 20px; background: #fff; color: #1f2327; border-radius: 20px; box-shadow: 0 12px 44px rgba(0,0,0,.35); text-align: center; font-variant-numeric: tabular-nums; }
+  #result .sheet { box-sizing: border-box; width: min(430px, var(--w) * .92); padding: 22px 28px 20px; background: #fff; color: #1f2327; border-radius: 20px; box-shadow: 0 12px 44px rgba(0,0,0,.35); text-align: center; font-variant-numeric: tabular-nums; }
   #result h2 { margin: 0; font-size: 22px; letter-spacing: 3px; }
   #result .mode { margin-top: 3px; font-size: 14px; color: #6b7278; }
   #result .points { margin-top: 10px; font-size: 76px; font-weight: 800; line-height: 1.05; color: #d8342c; }
@@ -47,14 +47,13 @@ style.textContent = `
   #result dd { margin: 0; font-size: 20px; font-weight: 700; }
   #result button { padding: 11px 34px; background: #2f6fde; color: #fff; font-size: 18px; font-weight: 600; transition: opacity .25s; }
   #result button:disabled { opacity: .35; cursor: default; }
-  @media (max-height: 520px) {                                 /* 手機橫式：一個畫面要看得完 */
-    #result { gap: 10px; }
-    #result .sheet { width: min(560px, 92vw); padding: 12px 22px 14px; }
-    #result h2 { font-size: 18px; }
-    #result .points { margin-top: 2px; font-size: 54px; }
-    #result dl { grid-template-columns: repeat(4, 1fr); margin-top: 8px; }
-    #result button { padding: 8px 30px; font-size: 16px; }
-  }`;
+  /* 畫面很矮時（手機橫式、視窗縮得很矮）一個畫面要看得完。--w 和 .short 由 game.html 的 resize() 給，不用 @media：手機直著拿時畫面是轉過的，@media 看到的高度不對 */
+  .short #result { gap: 10px; }
+  .short #result .sheet { width: min(560px, var(--w) * .92); padding: 12px 22px 14px; }
+  .short #result h2 { font-size: 18px; }
+  .short #result .points { margin-top: 2px; font-size: 54px; }
+  .short #result dl { grid-template-columns: repeat(4, 1fr); margin-top: 8px; }
+  .short #result button { padding: 8px 30px; font-size: 16px; }`;
 document.head.append(style);
 function el(parent, tag, className = '', text = '') {
   const e = document.createElement(tag);
@@ -86,7 +85,7 @@ function arm(way) {                                           // 倒數中就是
 }
 function begin() { if (state === 'ready') state = 'run'; }
 function cancel() { state = 'off'; draw(); }
-function step(dt) {                                           // dt 是真實時間，暫停時不要叫。時間到回傳 true
+function step(dt) {                                           // dt 是真實時間（一格最多算 1/30 秒，見 game.html），暫停時不要叫。時間到回傳 true
   if (state === 'run') {
     clock += dt; left = Math.max(0, left - dt); linger = Math.max(0, linger - dt);
     if (!linger) combo = 0;

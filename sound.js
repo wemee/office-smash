@@ -306,11 +306,11 @@ function play(ev) {
 }
 
 return {
-  unlock() {
+  unlock(restart = false) {                                            // restart：手機用。iPhone 切出去或鬧鐘響過，有時回報還在播卻沒聲音，要先停再開才會好
     const Ctx = globalThis.AudioContext ?? globalThis.webkitAudioContext;
     if (!Ctx) return;
-    if (!ctx) { ctx = new Ctx({ latencyHint: 'interactive' }); load().catch(e => console.warn('音效載入失敗', e)); }
-    if (ctx.state !== 'running') ctx.resume().catch(() => {});          // 還沒有使用者動作時會被擋，下次點擊再試
+    if (!ctx) { ctx = new Ctx({ latencyHint: 'interactive' }); load().catch(e => console.warn('音效載入失敗', e)); } else if (restart) ctx.suspend().catch(() => {});
+    if (restart || ctx.state !== 'running') ctx.resume().catch(() => {});          // 還沒有使用者動作時會被擋，下次點擊再試
   },
   play,
   swing(strength = 1) {

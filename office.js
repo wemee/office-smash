@@ -11,7 +11,8 @@
 //                        kind = 材質（決定怎麼碎、什麼聲音），fx = 打破時噴出來的東西
 //   chair              → 另外用 onSeat 報出座位，給 people.js 派人坐
 // 桌上和地上的小東西用固定種子的亂數擺，每次載入都一樣。
-function buildOffice(THREE, scene, { onSolid = () => {}, onProp = () => {}, onSeat = () => {}, onLabel = () => {} } = {}) {
+// shadow：陰影貼圖多大，手機用小一點的
+function buildOffice(THREE, scene, { onSolid = () => {}, onProp = () => {}, onSeat = () => {}, onLabel = () => {}, shadow = 4096 } = {}) {
 const H = 1.3;          // 牆的顯示高度（切矮）
 const T = 0.12;         // 牆厚
 const FADED = 0.3;      // 人走到牆後面時，牆面最淡留幾成（0 = 全空，1 = 不淡出）
@@ -31,7 +32,7 @@ const sun = new THREE.DirectionalLight(0xffefda, 2.3);
 sun.target.position.set(6.5, 0, -7);
 sun.position.set(-7.3, 26, 3.1);
 sun.castShadow = true;
-sun.shadow.mapSize.set(4096, 4096);
+sun.shadow.mapSize.set(shadow, shadow);
 Object.assign(sun.shadow.camera, { left: -23, right: 20, top: 19, bottom: -20, near: 3, far: 60 });
 sun.shadow.bias = -0.0004;
 sun.shadow.normalBias = 0.02;

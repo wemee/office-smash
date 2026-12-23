@@ -8,7 +8,8 @@
 // 站著的人自己算路線走，剛體只是跟著走的感應器，不會推東西也不會擋人。
 // 所有人都是同一個 InstancedMesh 的方塊，全部只要一個 draw call。
 // 其中兩個人（DUO）形影不離：瘦的永遠黏著胖的，誰被打飛了都會跑回他身邊，見 stick()
-function createPeople({ THREE, RAPIER, world, scene, groups, seats, solids, breaking, on = () => {} }) {
+// zoom：對話框放大幾倍。手機螢幕小，照原本的大小看不清楚
+function createPeople({ THREE, RAPIER, world, scene, groups, seats, solids, breaking, zoom = 1, on = () => {} }) {
 const rand = (a = 0, b = 1) => a + Math.random() * (b - a);
 const pick = list => list[Math.random() * list.length | 0];
 const clamp = (v, a = 0, b = 1) => Math.min(b, Math.max(a, v));
@@ -387,7 +388,7 @@ function texture(text, mood) {
   rows.forEach((r, i) => g.fillText(r, w / 2, 15 + 56 * i + 30));
   const map = new THREE.CanvasTexture(c);
   map.colorSpace = THREE.SRGBColorSpace; map.anisotropy = 4;
-  const t = { map, w: w / 230, h: (h + 26) / 230 };
+  const t = { map, w: w / 230 * zoom, h: (h + 26) / 230 * zoom };
   textures.set(text, t);
   return t;
 }

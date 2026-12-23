@@ -2,7 +2,7 @@
 <html lang="zh-Hant">
 <head>
 <meta charset="utf-8">
-<meta name="viewport" content="width=device-width,initial-scale=1">
+<meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover">
 <link rel="icon" href="data:,">
 <title>辦公室亂砸</title>
 <style>
@@ -27,7 +27,7 @@
   #modes button:hover { background: rgba(255,255,255,.16); }
   #modes button[aria-pressed=true] { background: #fff; color: #1f2327; font-weight: 600; }
   #setup, #panel footer button { padding: 9px 20px; background: rgba(255,255,255,.94); color: #222; font-size: 15px; }
-  #panel { box-sizing: border-box; width: min(900px, 94vw); max-height: 88vh; overflow: auto; padding: 20px 24px; background: #fff; border-radius: 16px; cursor: default; }
+  #panel { box-sizing: border-box; width: min(900px, var(--w) * .94); max-height: calc(var(--h) * .88); overflow: auto; padding: 20px 24px; background: #fff; border-radius: 16px; cursor: default; }
   #panel h2 { margin: 0; font-size: 20px; }
   #note { margin: 6px 0 12px; min-height: 20px; font-size: 14px; color: #2458b8; }
   #list { display: grid; grid-template-columns: repeat(auto-fit, minmax(250px, 1fr)); gap: 6px 14px; }
@@ -40,7 +40,7 @@
   #panel footer span { flex: 1; }
   #panel footer button { background: #e9edf1; }
   #panel footer #done { background: #2f6fde; color: #fff; }
-  #hint { position: absolute; left: 50%; top: 14px; transform: translateX(-50%); box-sizing: border-box; width: max-content; max-width: 96vw; padding: 10px 20px 8px; background: rgba(255,255,255,.94); border-radius: 18px; box-shadow: 0 3px 14px rgba(0,0,0,.18); text-align: center; pointer-events: none; transition: opacity .6s; z-index: 4; }
+  #hint { position: absolute; left: 50%; top: 14px; transform: translateX(-50%); box-sizing: border-box; width: max-content; max-width: calc(var(--w) * .96); padding: 10px 20px 8px; background: rgba(255,255,255,.94); border-radius: 18px; box-shadow: 0 3px 14px rgba(0,0,0,.18); text-align: center; pointer-events: none; transition: opacity .6s; z-index: 4; }
   #hint div { display: flex; flex-wrap: wrap; justify-content: center; gap: 6px 20px; white-space: nowrap; }
   #hint .main { font-size: 17px; font-weight: 600; color: #1f2327; }
   #hint .main kbd { display: inline-block; min-width: 18px; margin-right: 7px; padding: 3px 9px; background: #2f6fde; color: #fff; border-radius: 7px; font: inherit; }
@@ -62,6 +62,51 @@
   .over #menu { background: rgba(24,28,34,.62); cursor: default; }
   .over #hint, .over #hud, .over #shout { display: none; }                   /* 結算要乾淨，方便截圖 */
   #loading { position: absolute; inset: 0; display: grid; place-items: center; font-size: 15px; }
+  #fps { position: absolute; left: calc(var(--l, 0px) + 6px); bottom: calc(var(--b, 0px) + 6px); padding: 4px 6px; background: rgba(0,0,0,.62); color: #fff; border-radius: 6px; font: 11px/1.3 ui-monospace, Menlo, monospace; white-space: pre; pointer-events: none; z-index: 5; }
+
+  /* ---- 手機：全部掛在 .phone 下面，電腦版不受影響 ----
+     --w、--h 是遊戲的寬高，由 resize() 寫入；不要用 vw、vh、@media，直著拿時畫面是轉過的，那些看的是真的螢幕
+     --l、--r、--t、--b 是遊戲的左右上下要讓開瀏海多少，直著拿時（.turned）跟著轉 */
+  #pause, #stick, #extras { display: none; }
+  .phone { position: fixed; left: 0; top: 0; width: var(--w, 100%); height: var(--h, 100%); touch-action: none; -webkit-touch-callout: none; -webkit-tap-highlight-color: transparent; -webkit-text-size-adjust: 100%; text-size-adjust: 100%;
+    --l: env(safe-area-inset-left, 0px); --r: env(safe-area-inset-right, 0px); --t: env(safe-area-inset-top, 0px); --b: env(safe-area-inset-bottom, 0px); }
+  .phone.turned { transform-origin: 0 0; transform: translateX(var(--h)) rotate(90deg);
+    --l: env(safe-area-inset-top, 0px); --r: env(safe-area-inset-bottom, 0px); --t: env(safe-area-inset-right, 0px); --b: env(safe-area-inset-left, 0px); }
+  html:has(.phone), .phone { overscroll-behavior: none; }
+  .phone:not(.playing) :is(#hint, #hud, #bar) { display: none; }   /* 選單上已經有一行說明，畫面小，其他的先收起來 */
+
+  .phone.playing #pause { position: absolute; left: calc(var(--l) + 8px); top: calc(var(--t) + 8px); display: flex; align-items: center; justify-content: center; gap: 5px; width: 44px; height: 44px; padding: 0; border: 0; border-radius: 12px; background: rgba(28,32,38,.72); z-index: 2; }
+  #pause i { width: 5px; height: 17px; border-radius: 2px; background: #fff; }
+  .phone #bar { position: absolute; right: calc(var(--r) + 8px); top: calc(var(--t) + 8px); flex-direction: column; gap: 0; z-index: 2; }
+  .phone #bar span { box-sizing: border-box; display: grid; place-items: center; min-width: 58px; min-height: 44px; padding: 0 6px; font-size: 14px; }
+  .phone #bar b { display: none; }
+  .phone #hud { left: 0; right: 0; bottom: calc(var(--b) + 8px); transform: none; gap: 6px; }
+  .phone #rush { top: calc(var(--t) + 8px); transform: translateX(-50%) scale(.8); transform-origin: 50% 0; }
+  .phone #hint { position: static; transform: none; max-width: calc(var(--w) - 2 * var(--l) - 20px); padding: 7px 14px; border-radius: 14px; }   /* 放在怒氣條上面：開場時主角在畫面上方，放上面會蓋住 */
+  .phone:has(#fps) #hint { max-width: calc(var(--w) - 2 * var(--l) - 190px); }
+  .phone #hint div { gap: 5px 14px; }
+  .phone #hint .main { font-size: 13px; }
+  .phone #hint .main kbd { margin-right: 5px; padding: 2px 7px; }
+  .phone #hint .main small { margin-right: 0; font-size: 12px; }
+  .phone #shout { font-size: 56px !important; }                /* chaos.js 的字寫在 style 裡，要 !important 才蓋得過 */
+  .phone #finale { top: calc(var(--t) + 14px) !important; padding: 8px 18px !important; font-size: 16px !important; }
+  .playing #stick.on { position: absolute; left: 0; top: 0; display: block; pointer-events: none; z-index: 1; }
+  #stick i { position: absolute; box-sizing: border-box; border-radius: 50%; }
+  #stick .ring { border: 2px solid rgba(255,255,255,.75); background: rgba(28,32,38,.2); box-shadow: 0 0 0 1px rgba(28,32,38,.35); }
+  #stick .knob { left: -23px; top: -23px; width: 46px; height: 46px; background: rgba(255,255,255,.85); box-shadow: 0 1px 6px rgba(0,0,0,.4); }
+
+  .phone #menu { padding: var(--t) var(--r) var(--b) var(--l); }
+  .phone #card h1 { margin: 0; font-size: 28px; }
+  .phone:has(#rush:not([hidden])) #card h1 { display: none; }   /* 衝分打到一半暫停：上面是分數，標題會疊到 */
+  .phone #modes { display: flex; justify-content: center; gap: 12px; margin: 8px 0 12px; }
+  .phone #modes .hands, .phone #setup { display: none; }
+  .phone #modes button { min-width: 82px; min-height: 44px; padding: 0 12px; }
+  .phone #cue { margin: 0 0 6px; }
+  .phone #ways { margin: 0 12px 14px; font-size: 13px; }
+  .phone #extras { display: flex; justify-content: center; gap: 10px; cursor: default; }
+  .phone #extras button { min-width: 88px; min-height: 44px; padding: 0 14px; background: rgba(255,255,255,.94); color: #222; font-size: 15px; }
+  .phone.short #result .sheet { width: min(470px, var(--w) * .92); }
+  .phone #result button { min-height: 44px; }
 </style>
 <script type="importmap">
 { "imports": {
@@ -74,6 +119,8 @@
 <div id="loading">載入中…（需要網路）</div>
 <div id="hint" class="off"></div>
 <div id="hud"><div id="bar"></div></div>
+<button id="pause" aria-label="暫停"><i></i><i></i></button>
+<div id="stick"><i class="ring"></i><i class="knob"></i></div>
 <svg id="cross" viewBox="-36 -36 72 72">
   <g fill="none" stroke="#14171a" stroke-width="9" stroke-linecap="round"><circle r="19"/><path d="M0-31V-21M0 31V21M-31 0H-21M31 0H21"/></g>
   <circle r="19" fill="none" stroke="#fff" stroke-width="4.5"/>
@@ -83,11 +130,12 @@
 <div id="menu" hidden>
   <div id="card"><h1>辦公室亂砸</h1>
     <div id="modes">
-      <div><span>操作</span><button data-hands="manual">手動</button><button data-hands="auto">自動攻擊</button></div>
+      <div class="hands"><span>操作</span><button data-hands="manual">手動</button><button data-hands="auto">自動攻擊</button></div>
       <div><span>玩法</span><button data-play="vent">發洩</button><button data-play="rush">衝分</button></div>
       <div><span>主角</span><button data-hero="man">男</button><button data-hero="woman">女</button></div>
     </div>
-    <p id="cue"></p><p id="ways"></p><button id="setup">操作設定</button></div>
+    <p id="cue"></p><p id="ways"></p><button id="setup">操作設定</button>
+    <div id="extras"><button id="mute"></button><button id="music"></button><button id="reset">重來</button></div></div>
   <div id="panel" hidden>
     <h2>操作設定</h2><p id="note"></p><div id="list"></div>
     <footer><span>Esc 是暫停，不能改</span><button id="default">回到預設</button><button id="done">完成</button></footer>
@@ -132,7 +180,21 @@ const TUNE = {
     climb: [0.3, 0.95],     // 多高的東西才跳（公尺）
     retry: 1,               // 跳了沒上去，隔幾秒再試
   },
+  phone: {                  // 手機才套用。前三個是畫質，改了要重新整理才有效。按鈕和字的大小在上面 .phone 的樣式
+    ratio: 1.5,             // 解析度倍率上限（電腦是 2）
+    shadow: 2048,           // 陰影貼圖（電腦是 4096）
+    scraps: 2000,           // 地上碎片上限（電腦是 6000）
+    bubble: 1.6,            // 同事的對話框放大幾倍，一樣要重新整理
+    stick: [50, 10],        // 虛擬搖桿的半徑、中間多少不算在走（px）
+  },
 };
+
+// ---- 手機：直著拿時遊戲自己轉 90 度畫，所以畫面的寬高、觸控的位置都要從這裡拿，不要直接用 innerWidth 和 clientX ----
+// 網址帶 ?phone 可以在電腦上看手機版，帶 ?fps 會在左下角顯示每秒幾格
+const asked = new URLSearchParams(location.search), phone = asked.has('phone') || matchMedia('(pointer: coarse)').matches;
+const view = { w: 0, h: 0, turned: false };                   // 遊戲的寬高，由 resize() 量
+const placeOf = e => view.turned ? [e.clientY, view.h - e.clientX] : [e.clientX, e.clientY];   // 手指或滑鼠在遊戲畫面上的哪裡
+document.body.classList.toggle('phone', phone);
 
 await RAPIER.init();
 const world = new RAPIER.World({ x: 0, y: -14, z: 0 });
@@ -145,7 +207,7 @@ const WALL = group(SOLID, PROP | PLAYER | DEBRIS | PERSON);
 // ---- 場景 ----
 const scene = new THREE.Scene();
 const renderer = new THREE.WebGLRenderer({ antialias: true });
-renderer.setPixelRatio(Math.min(devicePixelRatio, 2));
+renderer.setPixelRatio(Math.min(devicePixelRatio, phone ? TUNE.phone.ratio : 2));
 renderer.shadowMap.enabled = true;
 renderer.shadowMap.type = THREE.PCFSoftShadowMap;
 document.body.prepend(renderer.domElement);
@@ -155,7 +217,7 @@ world.createCollider(RAPIER.ColliderDesc.cuboid(40, 0.5, 40).setTranslation(0, -
 
 const yaw = a => ({ x: 0, y: Math.sin(a / 2), z: 0, w: Math.cos(a / 2) });
 const voices = createVoices(), sound = createSound(voices.attach), solids = [], seats = [];   // 人聲和音樂接在 sound.js 的混音台上
-const breaking = createBreaking({ THREE, RAPIER, world, scene, on: onEvent,
+const breaking = createBreaking({ THREE, RAPIER, world, scene, on: onEvent, scraps: phone ? TUNE.phone.scraps : undefined,
   groups: { prop: group(PROP, SOLID | PROP | PLAYER | DEBRIS | PERSON), debris: group(DEBRIS, SOLID | PROP) } });
 const { cutaway, boxes, propMat } = buildOffice(THREE, scene, {
   // 牆畫得矮是為了看得到裡面，碰撞做到 6 公尺高，東西才不會飛出辦公室
@@ -165,9 +227,10 @@ const { cutaway, boxes, propMat } = buildOffice(THREE, scene, {
   },
   onProp: p => breaking.add(p),
   onSeat: s => seats.push(s),
+  shadow: phone ? TUNE.phone.shadow : undefined,
 });
 const effects = createEffects({ THREE, scene, solids, cutaway });
-const people = createPeople({ THREE, RAPIER, world, scene, seats, solids, breaking, on: onEvent, groups: { person: group(PERSON, SOLID | PROP), limb: group(PERSON, SOLID | PROP) } });
+const people = createPeople({ THREE, RAPIER, world, scene, seats, solids, breaking, zoom: phone ? TUNE.phone.bubble : 1, on: onEvent, groups: { person: group(PERSON, SOLID | PROP), limb: group(PERSON, SOLID | PROP) } });
 const chaos = createChaos({ THREE, RAPIER, world, scene, breaking, effects, hud: document.getElementById('hud'), on(ev) {   // 連鎖反應自己的事件：只給音效，震波另外把人掀倒
   voices.play(ev);
   if (ev.id === 'shock') people.strike({ origin: ev.pos, facing: { x: 0, y: 0, z: 0 }, side: 1, power: ev.power * 1.3, reach: ev.radius, lift: 0.6 });
@@ -218,27 +281,47 @@ walker.setCharacterMass(50);
 walker.enableAutostep(0.3, 0.1, true);                        // 可以踩過倒在地上的門和玻璃
 walker.enableSnapToGround(0.3);
 
-const FOV = 42, camera = new THREE.PerspectiveCamera(FOV, 1, 0.1, 100);
-function resize() {
-  camera.aspect = innerWidth / innerHeight;
-  camera.updateProjectionMatrix();
-  renderer.setSize(innerWidth, innerHeight);
+// 虛擬搖桿：x、z 是往哪走（長度是 1，沒在走就是 0），id 是哪一根手指，cx、cy 是圈的中心
+const stick = { id: null, x: 0, z: 0, cx: 0, cy: 0 };
+function moveStick(x, y) {
+  const [radius, dead] = TUNE.phone.stick, dx = x - stick.cx, dy = y - stick.cy, far = Math.hypot(dx, dy), out = Math.max(0, far - radius);
+  if (out) { stick.cx += dx / far * out; stick.cy += dy / far * out; }   // 手指滑出圈外，圈跟著走
+  [stick.x, stick.z] = far > dead ? [dx / far, dy / far] : [0, 0];
+  const [ring, knob] = stickBox.children;
+  stickBox.style.transform = `translate(${stick.cx}px, ${stick.cy}px)`;
+  Object.assign(ring.style, { left: `${-radius}px`, top: `${-radius}px`, width: `${radius * 2}px`, height: `${radius * 2}px` });
+  knob.style.transform = `translate(${x - stick.cx}px, ${y - stick.cy}px)`;
 }
-addEventListener('resize', resize);
+function holdStick(id, x, y) { Object.assign(stick, { id, cx: x, cy: y }); moveStick(x, y); stickBox.classList.add('on'); }
+function dropStick() { Object.assign(stick, { id: null, x: 0, z: 0 }); stickBox.classList.remove('on'); }
+
+const stickBox = document.getElementById('stick'), FOV = 42, camera = new THREE.PerspectiveCamera(FOV, 1, 0.1, 100);
+function resize() {
+  const turned = phone && innerHeight > innerWidth, [w, h] = turned ? [innerHeight, innerWidth] : [innerWidth, innerHeight], { classList, style } = document.body;
+  if (w === view.w && h === view.h && turned === view.turned) return;
+  if (turned !== view.turned) dropStick();                    // 轉了手機，手指原本按的位置就不算了
+  Object.assign(view, { w, h, turned });
+  classList.toggle('turned', turned); classList.toggle('short', h <= 520);   // short：畫面很矮，結算要排得緊一點
+  style.setProperty('--w', `${w}px`); style.setProperty('--h', `${h}px`);
+  camera.aspect = w / h;
+  camera.updateProjectionMatrix();
+  renderer.setSize(w, h);
+}
+let measure = 0;
+addEventListener('resize', () => { resize(); if (phone) { clearTimeout(measure); measure = setTimeout(resize, 300); } });   // iPhone 剛轉的那一刻，寬高有時還是舊的，等一下再量一次
 resize();
 
 // ---- 打擊感 ----
 let freeze = 0, trauma = 0, sink = 0, sinkV = 0, punch = 0, slowLeft = 0, slowWait = 0, pace = 1, brace = 0;
 const kick = new THREE.Vector3(), facing = new THREE.Vector3(0, 0, 1);
 
-// ---- 兩個選項：操作（手動、自動攻擊）和玩法（發洩、衝分）。手機預設自動攻擊＋衝分 ----
+// ---- 兩個選項：操作（手動、自動攻擊）和玩法（發洩、衝分）。手機只有自動攻擊，不看也不改存起來的那個；玩法預設衝分 ----
 const recall = (key, options, usual) => { try { const v = localStorage.getItem(key); return options.includes(v) ? v : usual; } catch { return usual; } };
-const phone = matchMedia('(pointer: coarse)').matches;
-let hands = recall('office-hands', ['manual', 'auto'], phone ? 'auto' : 'manual'), goal = recall('office-play', ['vent', 'rush'], phone ? 'rush' : 'vent'), role = recall('office-hero', ['man', 'woman'], 'man');
+let hands = phone ? 'auto' : recall('office-hands', ['manual', 'auto'], 'manual'), goal = recall('office-play', ['vent', 'rush'], phone ? 'rush' : 'vent'), role = recall('office-hero', ['man', 'woman'], 'man');
 let pilot = hands === 'auto', acted = false;                  // pilot：自動攻擊｜acted：這間辦公室動過了沒
 const spot = new THREE.Vector3();
 const rush = createRush({ menu: document.getElementById('menu'), onAgain: () => location.reload(),
-  project({ x, y, z }) { spot.set(x, y, z).project(camera); return Math.abs(spot.x) < 1 && Math.abs(spot.y) < 1 && spot.z < 1 ? [(spot.x + 1) / 2 * innerWidth, (1 - spot.y) / 2 * innerHeight] : null; } });
+  project({ x, y, z }) { spot.set(x, y, z).project(camera); return Math.abs(spot.x) < 1 && Math.abs(spot.y) < 1 && spot.z < 1 ? [(spot.x + 1) / 2 * view.w, (1 - spot.y) / 2 * view.h] : null; } });
 
 function onEvent(ev) {                                        // 每個打中、碎掉、落地，包括同事的（kind 是 person）
   effects.play(ev);
@@ -334,8 +417,9 @@ function aimWith(keys) {
   if (playing) remind(4);                                     // 換了一種操作方式，要按的鍵也不一樣了
 }
 function setAim() { arsenal.auto = keysAim; arsenal.sight = keysAim ? null : ray.ray; arsenal.aim = keysAim ? null : aimAt; }
+const steer = () => [pressed.has('right') - pressed.has('left') + stick.x, pressed.has('down') - pressed.has('up') + stick.z];   // 玩家要往哪走：鍵盤加上手機的搖桿
 function turnByKeys(dt) {
-  const x = pressed.has('right') - pressed.has('left'), z = pressed.has('down') - pressed.has('up');
+  const [x, z] = steer();
   if (pilot ? weapons.striking : pressed.has('keyAttack') || pressed.has('keyCharge') || weapons.busy) heading.copy(facing);   // 按著攻擊就不轉身，可以一邊後退一邊打
   else if (x || z) heading.set(x, 0, z).normalize();
   else if (pilot && weapons.busy) heading.copy(facing);       // 自動攻擊：站著噴的時候朝著目標，不要轉回原本的方向
@@ -352,6 +436,7 @@ function applyMute() {
   voices.setMusic(!noMusic);
   writeHint();
 }
+const GUIDE = [['左邊滑動', '走路', '（靠近就會自己打）'], ['放開', '蓄力重擊'], ['點右邊', '跳起來砸'], ['右邊那排', '換武器']];   // 手機的說明，玩的時候和選單上都用這一份
 function writeHint() {                                        // 第一行是玩的時候要用的，大而顯眼；第二行是其他設定
   const move = ['up', 'left', 'down', 'right'].map(id => keyName(binds[id])), arms = weapons.list.map((_, i) => binds[`weapon${i + 1}`]), line = (name, items) => {
     const row = document.createElement('div');
@@ -366,6 +451,7 @@ function writeHint() {                                        // 第一行是玩
     }
     return row;
   };
+  if (phone) { byId('mute').textContent = muted ? '開聲音' : '靜音'; byId('music').textContent = `${noMusic ? '開' : '關'}音樂`; return hint.replaceChildren(line('main', GUIDE)); }
   const walk = move.join(move.every(k => k.length === 1) ? '' : ' '), swap = [arms.every((code, i) => code === `Digit${i + 1}`) ? `1～${arms.length}` : arms.filter(Boolean).map(keyName).join(' '), '換武器'];
   hint.replaceChildren(
     line('main', pilot ? [[walk, '移動', '（靠近就會自己打）'], ['站著不動', '蓄力重擊'], ['{jump}', '跳起來砸'], swap]
@@ -394,6 +480,7 @@ const bar = byId('bar'), tip = document.createElement('div'), slots = weapons.li
 });
 tip.id = 'tip'; tip.className = 'off';
 byId('hud').append(tip);
+if (phone) { document.body.append(bar); byId('hud').append(hint); }   // 手機的武器排在右邊緣，說明放在怒氣條上面
 let shown = -1, holding = false, tipText = '', tipTimer = 0, told = '';   // told：上次說明的是哪一種操作
 const usage = () => weapons.list[weapons.current][pilot ? 'auto' : 'tip'];
 function showTip(text, seconds) {                             // 沒給秒數就一直留著
@@ -415,10 +502,10 @@ function showWeapon() {                                       // 換武器時用
 }
 
 // ---- 準星 ----
-const mouse = new THREE.Vector2(), cross = { x: innerWidth / 2, y: innerHeight * 0.75 }, EDGE = 18;   // 停在離視窗邊緣這麼近的地方，才不會只剩一半
+const mouse = new THREE.Vector2(), cross = { x: view.w / 2, y: view.h * 0.75 }, EDGE = 18;   // 停在離視窗邊緣這麼近的地方，才不會只剩一半
 function moveCross(x, y) {
-  cross.x = THREE.MathUtils.clamp(x, EDGE, innerWidth - EDGE); cross.y = THREE.MathUtils.clamp(y, EDGE, innerHeight - EDGE);
-  mouse.set(cross.x / innerWidth * 2 - 1, 1 - cross.y / innerHeight * 2);
+  cross.x = THREE.MathUtils.clamp(x, EDGE, view.w - EDGE); cross.y = THREE.MathUtils.clamp(y, EDGE, view.h - EDGE);
+  mouse.set(cross.x / view.w * 2 - 1, 1 - cross.y / view.h * 2);
   byId('cross').style.transform = `translate(${cross.x}px, ${cross.y}px)`;
 }
 moveCross(cross.x, cross.y);
@@ -429,14 +516,14 @@ addEventListener('resize', () => moveCross(cross.x, cross.y));
 const locked = () => document.pointerLockElement === canvas, askLock = fail => { try { canvas.requestPointerLock()?.catch?.(fail); } catch { fail(); } };   // 沒有這個功能的瀏覽器會直接丟錯
 const cueText = text => {
   byId('cue').textContent = text;
-  byId('ways').textContent = pilot ? `靠近就會自己打，你只管走路和跳。按 Enter 或直接走也能${started ? '繼續' : '開始'}` : keysAim ? '用滑鼠玩：點一下畫面' : `沒有滑鼠也能玩：按 Enter（${keyName(binds.keyAttack)} 攻擊　${keyName(binds.keyCharge)} 蓄力　${keyName(binds.keyGrab)} 抓）`;
+  byId('ways').textContent = phone ? GUIDE.map(([key, text, extra = '']) => `${key}＝${text}${extra}`).join('　') : pilot ? `靠近就會自己打，你只管走路和跳。按 Enter 或直接走也能${started ? '繼續' : '開始'}` : keysAim ? '用滑鼠玩：點一下畫面' : `沒有滑鼠也能玩：按 Enter（${keyName(binds.keyAttack)} 攻擊　${keyName(binds.keyCharge)} 蓄力　${keyName(binds.keyGrab)} 抓）`;
 };
 // 要換一間新辦公室才公平：砸過了才切到衝分、衝分打到一半換操作方式
 const stale = () => goal === 'rush' && acted && !(rush.on && rush.hands === hands);
 const cueNow = () => cueText((keysAim && !pilot ? '按 Enter ' : '點一下') + (stale() ? '換一間新辦公室，開始新的一局' : !started ? '開始' : rush.on && goal === 'vent' ? '繼續砸，這局不計分' : '繼續'));
 function enter(byKeys) {                                      // 在選單按了開始或繼續
   if (stale()) return location.reload();
-  if (pilot) { sound.unlock(); play(); } else if (byKeys) startByKeys(); else start();   // 自動攻擊不用滑鼠，不鎖定
+  if (pilot) { sound.unlock(phone); play(); } else if (byKeys) startByKeys(); else start();   // 自動攻擊不用滑鼠，不鎖定
 }
 // 選單上的三排按鈕。操作和玩法只是先選好，按了開始或繼續才算數；主角馬上換
 const picks = [...document.querySelectorAll('#modes button')];
@@ -490,12 +577,13 @@ function play() {
   told = hands;
   if (goal === 'rush') rush.arm(hands); else rush.cancel();
   playing = started = true;
+  if (phone) away = false;                                    // 點了才會開始，人一定在：iPhone 切回來時不一定會通知
   applyMute();
 }
 function pause() {
   if (!playing) return;
   playing = false;
-  pressed.clear(); weapons.cancel(); clearTimeout(resetTimer); vel.set(0, 0, 0); jumpAsk = 0; arsenal.slam = false;
+  pressed.clear(); dropStick(); weapons.cancel(); clearTimeout(resetTimer); vel.set(0, 0, 0); jumpAsk = 0; arsenal.slam = false;
   if (locked()) document.exitPointerLock();
   document.body.classList.remove('playing');
   cueNow();
@@ -552,8 +640,9 @@ addEventListener('keyup', e => {
 });
 let swallow = false;                                          // 改鍵時按的那一下左鍵，不要又點到底下的按鈕
 // 用 mouse 事件：pointer 事件在左右鍵同時按時，放開其中一顆不會通知
-addEventListener('mousemove', e => { if (!playing) return; if (locked()) moveCross(cross.x + e.movementX * TUNE.mouse, cross.y + e.movementY * TUNE.mouse); else moveCross(e.clientX, e.clientY); });
+addEventListener('mousemove', e => { if (!playing || phone) return; if (locked()) moveCross(cross.x + e.movementX * TUNE.mouse, cross.y + e.movementY * TUNE.mouse); else moveCross(e.clientX, e.clientY); });
 addEventListener('mousedown', e => {
+  if (phone) return;                                          // 手機只看下面的觸控，不然點一下會砸兩次
   swallow = false;
   if (listening) { e.preventDefault(); swallow = e.button === 0; rebind(`Mouse${e.button}`); }
   else if (playing) {
@@ -562,7 +651,22 @@ addEventListener('mousedown', e => {
     if (!press(`Mouse${e.button}`)) { if (pilot) slam(); else lost(`Mouse${e.button}`); }
   }
 });
-addEventListener('mouseup', e => { if (e.button > 2) e.preventDefault(); release(`Mouse${e.button}`); });   // 側鍵不要變成上一頁
+addEventListener('mouseup', e => { if (phone) return; if (e.button > 2) e.preventDefault(); release(`Mouse${e.button}`); });   // 側鍵不要變成上一頁
+// 觸控：左半邊是搖桿，右半邊按下的那一刻就跳起來砸。只有搖桿要記住是哪根手指，所以走路和跳砸可以同時按
+// 玩的時候擋掉瀏覽器自己的手勢（縮放、長按、從邊緣滑回上一頁），這樣就不會有 click，所以暫停和換武器也在這裡處理；選單不擋，照樣用 click
+if (phone) {
+  addEventListener('pointerdown', e => {
+    swallow = playing;                                        // 玩的時候按下的手指，放開時已經暫停或結算了，也不要點到選單
+    if (!playing) return;
+    if (e.target.closest?.('#pause')) return pause();
+    if (e.target.closest?.('#bar')) { const i = slots.indexOf(e.target.closest('span')); if (i >= 0) weapons.select(i); return; }
+    const [x, y] = placeOf(e);
+    if (x >= view.w / 2) slam(); else if (stick.id === null) holdStick(e.pointerId, x, y);   // 已經有手指按著搖桿，左半邊再碰到的就不管
+  });
+  addEventListener('pointermove', e => { if (e.pointerId === stick.id) moveStick(...placeOf(e)); });
+  for (const type of ['pointerup', 'pointercancel']) addEventListener(type, e => { if (e.pointerId === stick.id) dropStick(); });   // 來電、系統手勢會是 pointercancel，當成放開
+  addEventListener('touchstart', e => { if ((playing || swallow) && e.cancelable) e.preventDefault(); }, { passive: false });
+}
 addEventListener('click', e => { if (swallow) { swallow = false; e.stopPropagation(); e.preventDefault(); } }, true);
 // 滾輪換武器：Magic Mouse 和觸控板輕輕碰到就會捲動，所以 Mac 預設關掉，其他電腦預設開著。操作設定裡可以改
 const WHEEL = 'office-wheel', wheelDefault = !/Mac/.test(navigator.platform);
@@ -576,7 +680,11 @@ addEventListener('wheel', e => { const gap = e.timeStamp - wheelAt; wheelAt = e.
 addEventListener('contextmenu', e => e.preventDefault());
 addEventListener('blur', () => { away = true; pause(); applyMute(); });
 addEventListener('focus', () => { away = false; applyMute(); });
-document.addEventListener('visibilitychange', () => { away = document.hidden || !document.hasFocus(); applyMute(); });
+document.addEventListener('visibilitychange', () => {
+  if (phone) { away = document.hidden; if (away) pause(); }   // 手機切出去時不一定有 blur
+  else away = document.hidden || !document.hasFocus();
+  applyMute();
+});
 
 // ---- 操作設定 ----
 const NOTE = '點一項，再按新的鍵或滑鼠按鍵', note = text => { byId('note').textContent = text; };
@@ -621,7 +729,9 @@ function closePanel() { listening = null; document.activeElement?.blur();   // �
 byId('setup').onclick = () => { clearTimeout(waiting); failed = null; cueNow(); note(NOTE); byId('card').hidden = true; byId('panel').hidden = false; };
 byId('done').onclick = closePanel;
 byId('default').onclick = () => { listening = null; binds = Object.fromEntries(ACTIONS.map(a => [a.id, a.key])); saveKeys(); setWheel(wheelDefault); note('全部回到預設了'); showKeys(); };
-byId('menu').onclick = e => { if (rush.over || !byId('panel').hidden || e.target.closest('button, #modes')) return; moveCross(e.clientX, e.clientY); enter(false); };
+byId('menu').onclick = e => { if (rush.over || !byId('panel').hidden || e.target.closest('button, #modes, #extras')) return; moveCross(...placeOf(e)); enter(false); };
+for (const id of ['mute', 'music']) byId(id).onclick = () => ACTIONS.find(a => a.id === id).down();   // 手機沒有鍵盤，暫停畫面上有這三個按鈕
+byId('reset').onclick = () => location.reload();
 applyMute();
 showKeys();
 cueNow();
@@ -675,7 +785,8 @@ function slide({ x, z }) {                                    // 算出 slip：�
 
 function update(dt) {
   // 移動。被打亂的雜物卡住超過 0.4 秒，就讓人從中擠過去；還在原位的家具、玻璃和門照樣會擋
-  want.set(pressed.has('right') - pressed.has('left'), 0, pressed.has('down') - pressed.has('up'));
+  const [right, down] = steer();
+  want.set(right, 0, down);
   brace -= dt; jumpAsk -= dt; air += dt; climbWait -= dt;
   if (arsenal.moving = want.lengthSq() > 0) act();
   const dive = weapons.dive, resting = dive?.phase === 'rest';
@@ -776,11 +887,33 @@ byId('loading').remove();
 byId('menu').hidden = false;
 showHint(0);
 animate(0, 0);
+// ?fps：在左下角顯示數字，給使用者截圖回報。平均、最低、計算、繪圖都從玩家第一次動開始算，暫停和結算時停在最後的數字
+// Safari 的時鐘只準到 1 毫秒，所以累加一整秒再平均；最低是最慢的那一秒。繪圖只算到把指令交給顯示卡，顯示卡自己畫多久量不到
+const gauge = !asked.has('fps') ? null : (() => {
+  const box = document.createElement('div'), fresh = () => ({ frames: 0, time: 0, calc: 0, draw: 0 }), whole = fresh(), add = (to, from) => { for (const k in to) to[k] += from[k]; };
+  let second = fresh(), low = Infinity, counting = false;
+  box.id = 'fps';
+  document.body.append(box);
+  function show(now) {
+    const { frames, time, calc, draw } = whole, fixed = (v, digits = 1) => (frames ? v.toFixed(digits) : '-');
+    box.textContent = [`現在 ${now}`, `平均 ${fixed(frames / time)}`, `最低 ${fixed(low)}`, `計算 ${fixed(calc / frames)}ms`, `繪圖 ${fixed(draw / frames)}ms`, `時間 ${fixed(time, 0)}秒`, `倍率 ${renderer.getPixelRatio()}`, `${view.w}×${view.h}`].join('\n');
+  }
+  show('-');
+  return function count(time, calc, draw) {                   // 每格叫一次，毫秒。暫停和結算時不會叫
+    if (!counting && playing && acted) { counting = true; second = fresh(); }   // 動之前的不算
+    add(second, { frames: 1, time: time / 1000, calc, draw });
+    if (second.time < 1) return;
+    const fps = second.frames / second.time;
+    if (counting) { add(whole, second); low = Math.min(low, fps); }
+    second = fresh();
+    show(fps.toFixed(1));
+  };
+})();
 let last = performance.now();
 renderer.setAnimationLoop(now => {
-  const real = Math.min(1, (now - last) / 1000), dt = Math.min(1 / 30, Math.max(1 / 240, real));
+  const gap = now - last, real = Math.min(1, gap / 1000), dt = Math.min(1 / 30, Math.max(1 / 240, real)), begun = gauge && performance.now();
   last = now;
-  if (playing && rush.step(real)) finish();                   // 倒數用真實時間，停頓和慢動作都照走
+  if (playing && rush.step(Math.min(real, 1 / 30))) finish();   // 倒數用真實時間，停頓和慢動作都照走。低於 30 格時遊戲會變慢，倒數也跟著慢，一局玩到的份量才一樣
   if (started && !playing) { animate(0, 0); renderer.render(scene, camera); return; }   // 暫停。還沒開始的時候，辦公室照常上班
   slowWait -= dt;
   let gameDt = 0;
@@ -798,9 +931,11 @@ renderer.setAnimationLoop(now => {
   voices.setRage(chaos.frenzy ? 1 : chaos.rage);
   showWeapon();
   animate(dt, gameDt);
+  const drawn = gauge && performance.now();
   renderer.render(scene, camera);
+  gauge?.(gap, drawn - begun, performance.now() - drawn);
 });
-window.game = { weapons, people, chaos, rush, cleanup, voices, world, breaking, props: breaking.props, effects, sound, player, facing, renderer, camera, scene, TUNE, controls: { start, play, pause, cross, get playing() { return playing; }, get locked() { return locked(); }, get keys() { return { ...binds }; } } };   // 在 Console 可以即時改 game.TUNE 試手感
+window.game = { weapons, people, chaos, rush, cleanup, voices, world, breaking, props: breaking.props, effects, sound, player, facing, renderer, camera, scene, view, stick, TUNE, controls: { start, play, pause, cross, get playing() { return playing; }, get locked() { return locked(); }, get keys() { return { ...binds }; } } };   // 在 Console 可以即時改 game.TUNE 試手感
 </script>
 </body>
 </html>

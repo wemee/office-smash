@@ -6,8 +6,9 @@
 //        壞了   → 排進 doomed，每格最多碎幾個 → shatterProp()：換成一堆碎片
 // 碎片先是有物理的（live，最多 LIVE 塊），滿了就把最舊、已經停下來的變成純擺設（scrap），留在地上。
 // 收拾（cleanup.js 用）：每個物件開場時留一份原稿（first），restore() 照原稿放回原位；同一個 rec 一直用下去，不會換成新的。
-function createBreaking({ THREE, RAPIER, world, scene, groups, on = () => {} }) {
-const LIVE = 260, SCRAP = 6000;
+// scraps：地上的碎片最多留幾塊，沒給就是 6000
+function createBreaking({ THREE, RAPIER, world, scene, groups, scraps, on = () => {} }) {
+const LIVE = 260, SCRAP = scraps ?? 6000;
 const rand = (a = 0, b = 1) => a + Math.random() * (b - a);
 const clamp = (v, a = 0, b = 1) => Math.min(b, Math.max(a, v));
 const vec = (x = 0, y = 0, z = 0) => new THREE.Vector3(x, y, z);
