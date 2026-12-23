@@ -11,6 +11,7 @@ function createRush({ menu, project, onAgain }) {
 const TUNE = {
   time: 60, hurry: 10,                             // 一局幾秒（開始畫面的按鈕、最高分的 key 都跟著它）、剩幾秒開始變紅
   smash: kg => 10 * (1 + Math.round(kg / 2)),      // 砸壞東西，看多重
+  fresh: 1.5, crate: 100,                          // 同事剛換新的東西加成幾倍、打爛搬家用的紙箱
   person: 50, thrown: 100,                         // 打中站著的同事、丟東西或丟人砸中同事
   down: 10,                                        // 打中躺著的同事：固定分數，不算連續，也不延長連續的時間
   keep: 2.5,                                       // 幾秒內再得分，連續次數就 +1
@@ -18,7 +19,7 @@ const TUNE = {
   paper: 1,                                        // 被紙屑丟中之後，幾秒內不重複算
   wait: 1.2,                                       // 結算出現後幾秒才能按「再玩一局」：時間到的那一刻多半還在狂按
 };
-const HANDS = { manual: '手動', auto: '自動攻擊' }, STORE = `office-best-${TUNE.time}`;   // 秒數不同的分數不能比，各記各的：office-best-60
+const HANDS = { manual: '手動', auto: '自動攻擊' }, STORE = `office-best-${TUNE.time}-restock`;   // 秒數或規則不同的分數不能比，各記各的。restock：同事會收拾、換新之後的規則
 
 const style = document.createElement('style');
 style.textContent = `
@@ -96,7 +97,7 @@ function step(dt) {                                           // dt 是真實時
 
 function onEvent(ev) {
   if (state !== 'run') return;
-  if (ev.type === 'break' && ev.kind !== 'person' && !ev.spent) { broken++; gain(TUNE.smash(ev.mass), ev.pos); }
+  if (ev.type === 'break' && ev.kind !== 'person' && !ev.spent) { broken++; gain(ev.crate ? TUNE.crate : TUNE.smash(ev.mass) * (ev.fresh ? TUNE.fresh : 1), ev.pos); }
   else if (ev.type === 'hit' && ev.kind === 'person') {
     people++;
     if (ev.down) { score += TUNE.down; pop(ev.pos, TUNE.down); } else gain(ev.thrown ? TUNE.thrown : TUNE.person, ev.pos);
@@ -158,7 +159,7 @@ el(sheet, 'h2', '', '辦公室亂砸');
 const mode = el(sheet, 'div', 'mode'), total = el(sheet, 'div', 'points'), record = el(sheet, 'div', 'best'), facts = el(sheet, 'dl');
 const again = el(result, 'button', '', '再玩一局');
 again.onclick = onAgain;
-function finish(destroyed) {                                  // destroyed：整間毀了幾成（0～1）
+function finish(destroyed) {                                  // destroyed：這一局最多毀到幾成（0～1），同事會收拾，所以不是結束那一刻的
   const best = loadBest(), old = best[hands], fresh = score > old;
   state = 'over'; draw();
   if (fresh) best[hands] = score;

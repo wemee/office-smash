@@ -636,6 +636,7 @@ function step(dt, player) {
 
 return {
   onEvent, step, blow, renew, litter,
+  busy: rec => pieces.some(p => p.rec === rec && p.state === 1),   // 正在發瘋或噴水，還不能收
   get rage() { return rage; },
   get frenzy() { return frenzyLeft > 0; },
   get destroyed() { return destroyed; },

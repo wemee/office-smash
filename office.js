@@ -887,5 +887,5 @@ label('小空間', 7.45, 7.3);
 label('廁所', 9.7, 7.2);
 label('單人會議室', 7.2, 8.9);
 label('茶水間', 4, 11.6);
-return { cutaway };                                           // 遊戲每格把人的位置寫進 cutaway.hero.value；不寫就是完整的牆
+return { cutaway, boxes, propMat };                                           // 遊戲每格把人的位置寫進 cutaway.hero.value；不寫就是完整的牆
 }

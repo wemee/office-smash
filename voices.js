@@ -405,6 +405,9 @@ const GADGETS = {
   finale() { if (every('finale', 3)) { sfx('finale', 0.95, 1); duckMusic(0.08, 2.5); } },
   phone() { if (every('phone', 0.8)) sfx('phone', 0.13, 1); },
   soda() { if (every('soda', 0.8)) sfx('soda', 0.6, 1); },
+  plop() { if (every('plop', 0.05)) sfx('pop', 0.3, rand(1.15, 1.7)); },        // 收拾：新的東西啵一聲冒出來、掃地、放下紙箱
+  broom() { if (every('broom', 0.17)) sfx('swish', 0.2, 0.65); },
+  parcel() { if (every('parcel', 0.2)) { sfx('thud', 0.4, 1.3); sfx('cloth', 0.5, 0.9); } },
   shock() { if (every('shock', 0.15)) sfx('slam', 0.7, 1.25); duckMusic(0.5, 0.2); },
 };
 function hush(name) { if (loops[name]) { cut(loops[name]); loops[name] = null; } }

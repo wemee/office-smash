@@ -264,7 +264,7 @@ function embody(rec) {                                         // 照原稿做�
     if (part) part.collider = collider;                        // 這個零件掉了，碰撞也要跟著拿掉
   }
   rec.big = rec.parts.reduce((a, b) => (b.s[0] * b.s[1] * b.s[2] > a.s[0] * a.s[1] * a.s[2] ? b : a));
-  rec.hp = rec.full; rec.wounds = 0; rec.owner = null; rec.broken = false;
+  rec.hp = rec.full; rec.wounds = 0; rec.owner = rec.doom = null; rec.broken = false;
   rec.body.userData = rec;
 }
 function add({ mesh, parts, hull = parts, mass, anchored = false, opacity = 1, kind = 'wood', fx = [], locked = false }) {
@@ -593,7 +593,7 @@ function rouse(rec) {                                          // 它要被搬�
 }
 function restore(rec, fresh) {                                 // fresh：整個換新的；不然只是搬回原位，傷痕留著
   const { mesh, home, first } = rec, gone = rec.broken;
-  if (rec.doom) return false;
+  if (rec.doom && !gone) return false;                         // 正要碎掉，等它碎完
   if (!gone) { if (strayed(rec)[0] > 0.02) rouse(rec); props.splice(props.indexOf(rec), 1); }
   if (fresh || gone && !rec.away) {
     if (!gone || rec.away) world.removeRigidBody(rec.body);

@@ -99,6 +99,7 @@
 <script src="people.js"></script>
 <script src="chaos.js"></script>
 <script src="rush.js"></script>
+<script src="cleanup.js"></script>
 <script src="sound-data.js"></script>
 <script src="sound.js"></script>
 <script src="voices.js"></script>
@@ -155,7 +156,7 @@ const yaw = a => ({ x: 0, y: Math.sin(a / 2), z: 0, w: Math.cos(a / 2) });
 const voices = createVoices(), sound = createSound(voices.attach), solids = [], seats = [];   // 人聲和音樂接在 sound.js 的混音台上
 const breaking = createBreaking({ THREE, RAPIER, world, scene, on: onEvent,
   groups: { prop: group(PROP, SOLID | PROP | PLAYER | DEBRIS | PERSON), debris: group(DEBRIS, SOLID | PROP) } });
-const { cutaway } = buildOffice(THREE, scene, {
+const { cutaway, boxes, propMat } = buildOffice(THREE, scene, {
   // 牆畫得矮是為了看得到裡面，碰撞做到 6 公尺高，東西才不會飛出辦公室
   onSolid({ x, z, w, d, rot, ghost }) {
     world.createCollider(RAPIER.ColliderDesc.cuboid(w / 2, 3, d / 2).setTranslation(x, 3, z).setRotation(yaw(rot)).setCollisionGroups(WALL), ground);
@@ -242,6 +243,7 @@ function onEvent(ev) {                                        // 每個打中、
   people.react(ev);
   chaos.onEvent(ev);
   rush.onEvent(ev);
+  cleanup.onEvent(ev);
   const p = player.translation(), near = Math.max(0, 1 - Math.hypot(ev.pos.x - p.x, ev.pos.z - p.z) / 7);
   if (ev.type === 'land') { if (ev.mass > 6) trauma += 0.35 * ev.strength * Math.min(1, ev.mass / 30) * near; return; }
   if (ev.type !== 'break') return;
@@ -261,6 +263,7 @@ const weapons = createWeapons({ THREE, RAPIER, world, scene, breaking, on: onEve
     if (down) { sink = down; sinkV = 0; punch = Math.max(punch, Math.min(1, down * 2)); }   // 跳下來砸在地上：鏡頭往下沉再彈回來
   } });
 hero.add(weapons.rig);
+const cleanup = createCleanup({ THREE, scene, solids, boxes, propMat, breaking, people, weapons, effects, chaos, rush, cue: ev => voices.play(ev) });   // 同事收拾
 
 // ---- 操作：動作和預設的鍵 ----
 // 要加新動作，在這張表多一行就好：設定畫面、改鍵、存檔都會自動跟上。
@@ -494,7 +497,7 @@ function pause() {
   applyMute();
 }
 function finish() {                                           // 衝分時間到：停在這一刻，出現結算
-  rush.finish(chaos.destroyed);
+  rush.finish(chaos.peak);
   pause();
   byId('card').hidden = true;
   document.body.classList.add('over');
@@ -705,6 +708,7 @@ function update(dt) {
   breaking.step(dt);
   people.step(dt, player, weapons.fighting);                                   // 會刪剛體，一定要排在 breaking.step 後面
   chaos.step(dt, player);
+  cleanup.step(dt, player);                                    // 會放回和拿掉東西，也要排在 breaking.step 後面
 }
 
 let clock = 0;
@@ -790,7 +794,7 @@ renderer.setAnimationLoop(now => {
   animate(dt, gameDt);
   renderer.render(scene, camera);
 });
-window.game = { weapons, people, chaos, rush, voices, world, breaking, props: breaking.props, effects, sound, player, facing, renderer, camera, scene, TUNE, controls: { start, play, pause, cross, get playing() { return playing; }, get locked() { return locked(); }, get keys() { return { ...binds }; } } };   // 在 Console 可以即時改 game.TUNE 試手感
+window.game = { weapons, people, chaos, rush, cleanup, voices, world, breaking, props: breaking.props, effects, sound, player, facing, renderer, camera, scene, TUNE, controls: { start, play, pause, cross, get playing() { return playing; }, get locked() { return locked(); }, get keys() { return { ...binds }; } } };   // 在 Console 可以即時改 game.TUNE 試手感
 </script>
 </body>
 </html>
