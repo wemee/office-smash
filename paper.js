@@ -11,7 +11,7 @@ function createPaper({ THREE, scene, player, facing, people, breaking, weapons, 
 // ---- 規則：想調難度先改這裡 ----
 const TUNE = {
   hp: 8, safe: 1.2, heal: 2,                       // 幾滴血、被丟中之後幾秒不會再扣、每過一波補幾滴
-  ammo: 5, pick: 0.6,                              // 最多帶幾顆、多近會自己撿起來
+  ammo: 5, pick: [0.6, 1],                         // 最多帶幾顆、多近會自己撿起來：地上的、桌上的（人走不進桌子，要伸手拿）
   copier: 0.7, refill: 12,                         // 離事務機多近會補滿、補一次要等幾秒
   speed: 14, reach: { manual: 8, auto: 6.5, high: 12 }, boost: 1.25,   // 主角丟的球速、丟多遠（high：跳起來或站在桌上，球速也乘上 boost）
   still: 0.3, cover: 0.55,                         // 停下來幾秒、掩護多近，就自己蹲下
@@ -21,7 +21,7 @@ const TUNE = {
   anger: 0.9,                                      // 旁邊的人被丟中生氣加入，每多一個，大家出手的間隔就乘這個
   range: [3, 6], loose: 1.5, lose: 7,              // 同事站在離主角多遠的地方丟、找不到位置時最近可以多近、主角跑多遠就換位置
   shots: 2, blocked: 4,                            // 同一個位置丟幾顆、連續被家具擋住幾顆，就換位置
-  hiding: 1,                                       // 主角蹲著時，出手間隔乘幾倍
+  hiding: 1.75,                                    // 主角蹲著時，大家出手的間隔乘幾倍。乘 1 的話被圍攻時躲著跟一直走差不多，掩護等於沒用
   stuck: 15,                                       // 幾秒站不到丟得到的位置，就重新找；再過 5 秒還是不行，直接放到主角附近
   fall: 1.5,                                       // 倒地演幾秒才結算
 };
@@ -128,7 +128,7 @@ function ouch(b, dir) {
   const m = foes.get(b.by);
   if (m) { m.blocked = 0; m.shots++; }
   if (state !== 'run' || rest > 0 || safe > 0) return;
-  hp--; safe = TUNE.safe; hurt = 1; still = 0;
+  hp--; safe = TUNE.safe; hurt = 1;
   jolt(dir, hp > 0 ? 1 : 2);
   cue({ type: 'weapon', id: hp > 0 ? 'ouch' : 'faint', pos: me });
   bang(life);
@@ -175,22 +175,22 @@ function gather(dt) {
   refill = Math.max(0, refill - dt);
   if (ammo >= TUNE.ammo) return;
   const had = ammo;
-  people.litter((x, y, z) => ammo < TUNE.ammo && Math.hypot(x - me.x, z - me.z) < TUNE.pick && Math.abs(y - me.y - 0.6) < 0.9 && !!++ammo);
+  people.litter((x, y, z) => ammo < TUNE.ammo && Math.hypot(x - me.x, z - me.z) < TUNE.pick[+(y - me.y > 0.4)] && Math.abs(y - me.y - 0.6) < 0.9 && !!++ammo);
   if (!refill && ammo < TUNE.ammo && copiers.some(({ box: { mid, half } }) => me.z > mid.z + half.z && Math.hypot(Math.max(0, Math.abs(me.x - mid.x) - half.x), me.z - mid.z - half.z) < TUNE.copier)) { ammo = TUNE.ammo; refill = TUNE.refill; }   // 事務機的北邊是牆，只有南邊拿得到
   if (ammo > had) cue({ type: 'weapon', id: 'pickup', pos: me });
 }
-function crouch(dt, air) {                                    // 站在地板上、停在掩護旁邊就蹲下
-  still = moving || air || under > 0.1 ? 0 : still + dt;
+function crouch(dt, { air, walking }) {                       // 站在地板上、停在掩護旁邊就蹲下。看玩家有沒有要走，不看速度：被丟中會被推一下，不能因此站起來
+  still = walking || air || under > 0.1 ? 0 : still + dt;
   hidden = still >= TUNE.still && covers.some(({ box: { mid, half } }) => Math.hypot(Math.max(0, Math.abs(me.x - mid.x) - half.x), Math.max(0, Math.abs(me.z - mid.z) - half.z)) < TUNE.cover);
   if (hidden && !taught && state === 'run') { taught = true; tip(hands === 'auto' ? '躲起來了，走動就會繼續丟' : '躲起來了，走動或丟紙屑就會站起來', 3); }
 }
 
 // ---- 同事圍攻：走到看得到主角的地方，舉手，丟兩顆，換位置 ----
+const solid = o => !o || o.anchored;                          // 牆、玻璃、隔屏
 const shown = (x, z) => !!project({ x, y: 1, z });
 const far = (x, z) => Math.hypot(x - me.x, z - me.z);
-const chest = low => body.set(me.x, under + (low ? 0.5 : 0.8), me.z);
-function lookout(p, near, tight) {                            // 找個丟得到的位置。tight：主角蹲著也看得到的（一直被擋住之後才這樣挑，不然掩護等於沒用）
-  const cells = people.open(), to = chest(tight && hidden).clone();
+function lookout(p, near, tight) {                            // 找個丟得到的位置。主角蹲著時只避開牆和玻璃，桌子螢幕擋不擋不管，不然大家都跑到沒桌子的那一邊，躲了等於沒躲。tight：一直被擋住，這次要挑真的看得到的
+  const cells = people.open(), blind = hidden && !tight, to = body.set(me.x, under + (blind ? 1.4 : hidden ? 0.5 : 0.8), me.z).clone();
   let best = null, low = Infinity;
   for (let n = 0; n < 90; n++) {
     const c = cells[Math.random() * cells.length | 0], x = grid.cellX(c), z = grid.cellZ(c), d = far(x, z);
@@ -199,7 +199,7 @@ function lookout(p, near, tight) {                            // 找個丟得到
     if (score >= low || people.taken(x, z, p)) continue;
     let crowded = false;
     for (const o of foes.keys()) if (o !== p && !o.ko && Math.hypot(o.goal.x - x, o.goal.z - z) < 0.8) crowded = true;
-    if (crowded || !people.sightline(eye.set(x, 1.3, z), to)) continue;
+    if (crowded || !people.sightline(eye.set(x, 1.3, z), to, blind ? solid : undefined)) continue;
     low = score; best = { x, z };
   }
   return best;
@@ -209,7 +209,6 @@ function advance(p, m) {
   Object.assign(m, { shots: 0, blocked: 0, bad: 0, close: !spot });
   people.send(p, spot?.x ?? me.x, spot?.z ?? me.z, 0, 'aim', rule.walk);   // 到處都看不到主角（躲在廁所裡）：直接走到旁邊
 }
-const solid = o => !o || o.anchored;
 function able(p, m) {                                         // 站在這裡丟得到嗎。桌子櫃子擋不擋不管，那是掩護；牆和玻璃才算
   const d = far(p.x, p.z);
   return p.state === 'toil' && p.goal.act === 'aim' && d < TUNE.lose && (d > TUNE.loose || m.close) && shown(p.x, p.z) && people.sightline(eye.set(p.x, 1.4, p.z), body.set(me.x, under + 1.4, me.z), solid);
@@ -248,13 +247,13 @@ function besiege(dt) {
   if (calm <= 0 && ready.length) people.lob(pick(ready));
 }
 
-// ---- 每一格，排在 people.step() 前面。dt 是遊戲時間。at：game.html 給的 { under, air, vel }  ----
+// ---- 每一格，排在 people.step() 前面。dt 是遊戲時間。at：game.html 給的 { under, air, walking, vel }  ----
 function step(dt, at) {
   if (state === 'off' || state === 'over') return;
   Object.assign(me, player.translation());
   clock += dt; under = at.under; high = at.air || under > 0.3; moving = Math.hypot(at.vel.x, at.vel.z) > 1;
   if (state === 'down') { floor += dt; return; }
-  crouch(dt, at.air);
+  crouch(dt, at);
   if (state === 'ready') return;
   time += dt; safe -= dt; calm -= dt;
   gather(dt);
@@ -298,7 +297,7 @@ function drawDots(camera) {
     if (p.ko) continue;
     const { x, y, z } = p.at[1];
     for (let i = 0; i < m.need && n < 90; i++, n++) {
-      dotAt.makeRotationFromQuaternion(camera.quaternion).setPosition(x + (i - (m.need - 1) / 2) * 0.17, y + 0.42 * p.size, z);
+      dotAt.makeRotationFromQuaternion(camera.quaternion).setPosition(x + (i - (m.need - 1) / 2) * 0.17, y + 0.52 * p.size, z);
       for (const d of dots) d.setMatrixAt(n, dotAt);
     }
   }
@@ -319,7 +318,7 @@ css.textContent = `
   #pocket.none { background: rgba(176,30,36,.92); }          /* 沒紙屑了：去撿或去事務機 */
   #pocket span:empty { display: none; }
   #call { position: fixed; left: 50%; top: 30%; opacity: 0; font-size: 84px; font-weight: 900; letter-spacing: .06em; white-space: nowrap; color: #fff6df; text-shadow: 0 4px 0 #2458b8, 0 0 30px #2f6fde; pointer-events: none; z-index: 2; }
-  .paper #bar, .paper #finale, .paper #hud > :not(#tip, #hint, #pocket) { display: none; }   /* 武器列、怒氣條、收尾橫幅 */
+  .paper #bar, .paper #finale, .paper #hud > :not(#tip, #hint, #pocket) { display: none !important; }   /* 武器列、怒氣條、收尾橫幅。怒氣條的樣式寫在元素上，要 !important 才蓋得過 */
   body:has(#paper:not([hidden])) #hint { top: 74px; }
   .over #call { display: none; }
   .phone #paper { top: calc(var(--t) + 8px); padding: 6px 16px; border-radius: 12px; font-size: 18px; }

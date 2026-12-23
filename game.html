@@ -854,7 +854,7 @@ function update(dt) {
   world.timestep = dt;
   world.step(breaking.eventQueue);
   breaking.step(dt);
-  paper.step(dt, { under, air: leap || air > TUNE.late, vel });   // 同事要去哪、要不要丟：排在他們動之前
+  paper.step(dt, { under, air: leap || air > TUNE.late, walking: arsenal.moving, vel });   // 同事要去哪、要不要丟：排在他們動之前
   people.step(dt, player, weapons.fighting);                                   // 會刪剛體，一定要排在 breaking.step 後面
   chaos.step(dt, player);
   if (!paper.on) cleanup.step(dt, player);                     // 會放回和拿掉東西，也要排在 breaking.step 後面
