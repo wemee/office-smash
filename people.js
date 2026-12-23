@@ -274,7 +274,7 @@ function search(p, gx, gz, limit) {                           // A*，會繞開�
       if (j === i || map[j] >= limit || done[j] === round || dx && dz && (map[i + dx] >= limit || map[i + dz * W] >= limit)) continue;
       let c = (dx && dz ? 1.414 : 1) * (map[j] === SOFT ? 2.2 : map[j] === DOOR ? 3 : map[j] === FURNITURE ? 9 : 1);
       const near = Math.hypot(cellX(j) - px, cellZ(j) - pz);
-      if (near < shun) c += 7 * (shun - near);
+      if (near < shun) c += 7 * (shun - near) + (shun > 3 && near < 3.25 ? 80 : 0);   // 只要還有別條路，再遠都繞，不然 cleanup.js 會說走不得
       const s = score[i] + c;
       if (seen[j] === round && score[j] <= s) continue;
       seen[j] = round; score[j] = s; from[j] = i;

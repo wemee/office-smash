@@ -425,7 +425,7 @@ function hurt(rec, amount, at, dir, strength, push) {          // 回傳 true = 
 function shatterProp(rec) {
   const { at, dir, strength, push } = rec.doom, specs = [], local = toLocal(rec, at).toArray();
   wakeAround(rec);
-  emit('break', rec, bounds(rec).mid, dir, strength, { fresh: rec.fresh, crate: !!rec.crate });   // 衝分時，剛換新的分數比較高，紙箱另外算
+  emit('break', rec, bounds(rec).mid, dir, strength, { fresh: rec.fresh, crate: !!rec.crate, of: rec });   // 衝分時，剛換新的分數比較高，紙箱另外算
   for (const part of rec.parts) rec.style.cut(specs, part, local, rec.clear);
   const pose = poseOf(rec), vel = vec().copy(rec.v).multiplyScalar(0.65).addScaledVector(dir, push);
   rec.broken = true; rec.hp = 0; rec.awake = false;
