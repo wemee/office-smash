@@ -1008,7 +1008,7 @@ function spread(dt) {                                         // 站著的人互
       const d = Math.hypot(dx, dz) || 0.01, k = 1.3 * dt * Math.max(0, 1 - d / 0.5);
       shove(p, -dx / d * k + dz / d * k * 0.3, -dz / d * k); shove(o, dx / d * k, dz / d * k + dx / d * k * 0.3);
     }
-    const dx = p.x - px, dz = p.z - pz, d = Math.hypot(dx, dz) || 0.01;
+    const dx = p.x - px || 0.001, dz = p.z - pz, d = Math.hypot(dx, dz);   // 0.001：剛好疊在主角身上時也要有個方向，不然會算出 NaN，再傳染給旁邊的人
     if (d < 0.5 && py < 0.4 && (p.state !== 'go' && p.state !== 'haul' || Math.hypot(pvx, pvz) > 0.2)) {   // 主角站著不動時，路過的人直接擠過去，才不會在走道上塞成一團
       const v = Math.hypot(pvx, pvz) || 1, side = dx * pvz - dz * pvx > 0 ? 1 : -1, ax = dx / d + pvz / v * side * 1.5, az = dz / d - pvx / v * side * 1.5, k = (0.5 - d) * ease(25, dt) / Math.hypot(ax, az);   // 往旁邊讓，不要一路被推著走
       shove(p, ax * k, az * k);
