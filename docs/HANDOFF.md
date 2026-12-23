@@ -15,10 +15,10 @@
 | 順序 | 做什麼 | 文件 | 狀態 |
 | --- | --- | --- | --- |
 | 1 | 自動攻擊＋衝分（電腦版） | `plan-auto-attack-rush.md` 第一階段 | 完成，使用者試玩過，好玩 |
-| 2 | 同事收拾 | `plan-cleanup.md` | 完成，**等使用者試玩**。設計、測試結果、沒測到的在 `cleanup-progress.md` |
-| 3 | 手機版（只有自動攻擊） | `plan-auto-attack-rush.md` 第二階段 | 等前兩項試玩過 |
+| 2 | 同事收拾 | `plan-cleanup.md` | 完成，使用者試玩過，沒問題。設計、測試結果、沒測到的在 `cleanup-progress.md` |
+| 3 | 手機版（只有自動攻擊） | `plan-mobile.md` | 討論定案，**可以動工**。分兩步，第一步做完先給使用者用 iPhone 13 試 |
 
-三項會改到同樣的檔案，一次只做一項。「第二階段」指的是手機版，不是收拾，跟使用者或別的 session 溝通時要講清楚。
+三項會改到同樣的檔案，一次只做一項。
 
 今天另外完成的：
 
@@ -49,4 +49,6 @@
 
 ## 版本
 
-專案有本機 git（分支 `main`，沒有遠端）。第一個 commit 是收拾功能動工前的版本。佈局是照真實辦公室做的，要推到任何遠端之前先問使用者。
+專案有本機 git（分支 `main`，沒有遠端）。第一個 commit 是收拾功能動工前的版本。
+
+使用者已經把遊戲公開在 <https://wemee.github.io/office-smash/>（repo 在 `~/Documents/workspace/wemee.github.io` 的 `public/office-smash/`）。2026-12-23 時線上的是 `78f4294`。更新的步驟在 `plan-mobile.md` 第 9 項；push 就等於公開，使用者說可以才做。
