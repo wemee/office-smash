@@ -532,7 +532,7 @@ function dropRagdoll(p) {
   p.collider.setEnabled(true);
 }
 function knock(p, vx, vy, vz, spin) {                         // 打飛（在空中也可以再打）
-  knocks++; vx *= p.build.fling; vz *= p.build.fling;
+  knocks++; vx *= p.build.fling; vz *= p.build.fling; p.windup = 0;   // 舉手舉到一半也算了，不然爬起來之後會卡住
   if (!p.rag) makeRagdoll(p);
   const { rag } = p, flat = Math.hypot(vx, vz) || 1, w = v3.set(vz / flat * spin, rand(-4, 4), -vx / flat * spin), mid = v2.copy(rag.parts[0].body.translation());
   for (const part of rag.parts) {                             // 整個人一起轉，關節一開始才不會互相拉扯
@@ -705,7 +705,7 @@ function stomp({ x, y, z, reach = 0.42 }) {
   if (!hit) return null;
   const p = hit, tall = p.rag ? 0.6 : p.at[HEAD].y + 0.36 * p.size;
   stomps++;
-  p.trod = clock + 0.3;
+  p.trod = clock + 0.3; p.windup = 0;
   p.flat = clamp(y / tall, 0.35, 0.75); p.flatV = -3;         // 直接壓到腳的高度，再用彈簧彈回來
   emit('stomp', p, v1.set(p.x, Math.max(0.3, y), p.z), UP, 0.7);
   p.hush = clock + 1; say(p, 'stomp');
@@ -1154,7 +1154,11 @@ function flyBall(b, dt) {
     if (up && wobbly) { b.v.y = Math.max(b.v.y, 1.6); b.v.x += rand(-1.2, 1.2); b.v.z += rand(-1.2, 1.2); }
     else if (up && b.v.lengthSq() < 0.3) { b.rest = true; b.at = clock; b.p.y += r * 0.8 - (hit.timeOfImpact - far) * -way.y; }
   }
-  if (b.p.y < r * 0.8) { b.p.y = r * 0.8; b.v.y = Math.abs(b.v.y) * 0.3; }
+  if (b.p.y < r * 0.8) {                                      // 貼著地面飛時角度太平，上面那條射線碰不到地板，在這裡補：要有摩擦、要停下來，不然會一直滑
+    if (!b.spent) { b.spent = true; war.missed(b, false); }
+    b.p.y = r * 0.8; b.v.y = Math.abs(b.v.y) * 0.3; b.v.x *= 0.6; b.v.z *= 0.6;
+    if (b.v.lengthSq() < 0.3) { b.rest = true; b.at = clock; }
+  }
   if (b.t > 12) b.on = false;                                  // 卡住了：不要一直占著
 }
 function stepWarBalls(dt) {

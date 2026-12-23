@@ -43,7 +43,7 @@ const { grid } = people;
 // state：off 沒在玩、ready 備好了等玩家動、run 打仗中、down 主角倒地、over 結算
 let state = 'off', hands = 'manual', clock = 0, time = 0, wave = 0, rule = WAVES[0], calm = 0, rest = 0, joined = 0;   // calm：還有幾秒不丟｜rest：過關了，還有幾秒開始下一波｜joined：這一波生氣加入的有幾個
 let hp = 0, ammo = 0, safe = 0, refill = 0, throws = 0, hits = 0, kills = 0, held = false;   // held：這間辦公室已經變成戰場了
-let still = 0, hidden = false, taught = false, under = 0, moving = false, floor = 0;         // under：腳下的地板或桌面多高｜floor：倒地幾秒了
+let still = 0, hidden = false, taught = false, under = 0, moving = false, pace = 0, floor = 0;         // under：腳下的地板或桌面多高｜floor：倒地幾秒了
 const me = { x: 0, y: 0, z: 0 }, foes = new Map();            // 參戰的人 → { need 還要中幾次, shots 這裡丟了幾顆, blocked 連續被擋幾顆, out 幾秒沒站在丟得到的位置, bad, next 什麼時候再想, close 就在旁邊也丟, x z vx vz 走多快, moved 為了 stuck 換過位置了 }
 const covers = [], copiers = [];
 const standing = p => !p.ko, alive = () => { let n = 0; for (const p of foes.keys()) if (standing(p)) n++; return n; };
@@ -79,7 +79,7 @@ function arm(way) {                                           // 每次繼續都
   hp = TUNE.hp; ammo = TUNE.ammo; hidden = false;
   draw();
 }
-function begin() { if (state !== 'ready') return; state = 'run'; start(); }
+function begin() { if (state !== 'ready') return; state = 'run'; Object.assign(me, player.translation()); start(); }
 function cancel() { if (state === 'ready') state = 'off'; draw(); }
 
 function start() {                                            // 下一波：先挑剛爬起來的，再挑離主角近的
@@ -132,7 +132,13 @@ function ouch(b, dir) {
   jolt(dir, hp > 0 ? 1 : 2);
   cue({ type: 'weapon', id: hp > 0 ? 'ouch' : 'faint', pos: me });
   bang(life);
-  if (hp <= 0 && b.by) { const x = b.by.x - me.x, z = b.by.z - me.z, d = Math.hypot(x, z) || 1; facing.set(x / d, 0, z / d); }   // 面向丟的人，才會往後倒
+  if (b.by) blow = Math.atan2(b.by.x - me.x, b.by.z - me.z);
+}
+let blow = 0;                                                 // 最後一顆從哪個方向來
+function collapse() {                                         // 面向丟的人往後倒。背後是牆或桌子就轉開一點，不然腳會穿出去
+  state = 'down'; hidden = false; floor = 0;
+  const turn = [0, 0.5, -0.5, 1, -1, 1.6, -1.6, 2.3, -2.3, Math.PI].find(t => people.sightline(eye.set(me.x, me.y + 0.35, me.z), body.set(me.x - Math.sin(blow + t) * 1.7, me.y + 0.35, me.z - Math.cos(blow + t) * 1.7))) ?? 0;
+  facing.set(Math.sin(blow + turn), 0, Math.cos(blow + turn));
 }
 
 // ---- 主角丟（weapons.js 叫的） ----
@@ -154,7 +160,7 @@ const api = {
   get hiding() { return hidden; },                            // 蹲著：自動攻擊先不丟
   get live() { return state === 'ready' || state === 'run'; },
   stand() { still = 0; hidden = false; },                     // 玩家自己按了丟
-  target(p) { if (!foes.has(p) || p.rag || p.ko) return false; const time = plan(p); return people.thrown(from, aimed.x, aimed.y, aimed.z, time); },   // 這一波還站著、而且丟得到
+  target(p) { if (rest > 0 || !foes.has(p) || p.rag || p.ko) return false; const time = plan(p); return people.thrown(from, aimed.x, aimed.y, aimed.z, time); },   // 這一波還站著、而且丟得到
   fling(p, at, only) {                                        // only：穿過沒參戰的人。沒有紙屑就回傳 false
     if (!ammo) { bang(pocket); return false; }
     if (p) at = null;
@@ -217,7 +223,7 @@ function think(p, m, dt) {
   const ok = !p.rag && able(p, m);
   if (dt) { m.vx += ((p.x - m.x) / dt - m.vx) * 0.2; m.vz += ((p.z - m.z) / dt - m.vz) * 0.2; m.x = p.x; m.z = p.z; }
   if (ok) { m.out = m.bad = 0; m.moved = false; } else { m.out += dt; m.bad += dt; }
-  if (m.out > TUNE.stuck + 5 || m.out > TUNE.stuck && (m.moved || p.lost || grid.walls[grid.cellAt(p.x, p.z)] === grid.WALL)) return drop(p, m);   // 一定要過得了關
+  if (m.out > TUNE.stuck + 5 || m.out > TUNE.stuck && (p.lost || grid.walls[grid.cellAt(p.x, p.z)] === grid.WALL)) return drop(p, m);   // 一定要過得了關
   if (p.rag || DAZED[p.state] || p.windup || clock < m.next) return ok;
   m.next = clock + 0.2;
   const busy = people.busy(p) && p.goal.act === 'aim', d = far(p.goal.x, p.goal.z);
@@ -247,11 +253,13 @@ function besiege(dt) {
   if (calm <= 0 && ready.length) people.lob(pick(ready));
 }
 
-// ---- 每一格，排在 people.step() 前面。dt 是遊戲時間。at：game.html 給的 { under, air, walking, vel }  ----
+// ---- 每一格，排在 people.step() 前面。dt 是遊戲時間。at：game.html 給的 { under, air, walking }  ----
 function step(dt, at) {
   if (state === 'off' || state === 'over') return;
-  Object.assign(me, player.translation());
-  clock += dt; under = at.under; high = at.air || under > 0.3; moving = Math.hypot(at.vel.x, at.vel.z) > 1;
+  const { x, z } = me; Object.assign(me, player.translation());
+  clock += dt; under = at.under; high = at.air || under > 0.3;
+  if (dt) pace += (Math.hypot(me.x - x, me.z - z) / dt - pace) * Math.min(1, dt * 12);   // 看真的走了多遠：頂著牆一直按方向鍵不算在走
+  moving = pace > 1;
   if (state === 'down') { floor += dt; return; }
   crouch(dt, at);
   if (state === 'ready') return;
@@ -259,7 +267,7 @@ function step(dt, at) {
   gather(dt);
   if (rest > 0) { if ((rest -= dt) <= 0) start(); }
   else if (!alive()) clear();
-  else if (hp <= 0) { state = 'down'; hidden = false; floor = 0; }
+  else if (hp <= 0) collapse();
   else besiege(dt);
   draw();
 }

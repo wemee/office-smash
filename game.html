@@ -100,7 +100,8 @@
   .phone:has(#rush:not([hidden])) #card h1 { display: none; }   /* 衝分打到一半暫停：上面是分數，標題會疊到 */
   .phone #modes { display: flex; justify-content: center; gap: 12px; margin: 8px 0 12px; }
   .phone #modes .hands, .phone #setup { display: none; }
-  .phone #modes button { min-width: 82px; padding: 0 12px; }
+  .phone #modes button { min-width: 64px; padding: 0 10px; }
+  .phone #modes :is(button, span) { white-space: nowrap; }
   .phone #cue { margin: 0 0 6px; }
   .phone #ways { margin: 0 12px 14px; font-size: 13px; }
   .phone #extras { display: flex; justify-content: center; gap: 10px; cursor: default; }
@@ -386,10 +387,10 @@ const ACTIONS = [
   { id: 'jump', name: '跳躍', key: 'Space', down: () => { jumpAsk = TUNE.early; } },
   { id: 'attack', name: '攻擊', key: 'Mouse0', down: () => weapons.press(0), up: () => weapons.release(0) },
   { id: 'charge', name: '按住蓄力', key: 'Mouse2', down: () => weapons.press(2), up: () => weapons.release(2) },
-  { id: 'grab', name: '抓起來／丟出去', key: 'KeyE', down: () => weapons.snatch() },
+  { id: 'grab', name: '抓起來／丟出去', key: 'KeyE', down: () => weapons.snatch(), up: () => weapons.loose() },
   { id: 'keyAttack', name: '鍵盤：攻擊', key: 'KeyJ', down: () => weapons.press(0), up: () => weapons.release(0) },   // 按這三個就換成鍵盤瞄準，見 aimWith()
   { id: 'keyCharge', name: '鍵盤：按住蓄力', key: 'KeyK', down: () => weapons.press(2), up: () => weapons.release(2) },
-  { id: 'keyGrab', name: '鍵盤：抓／丟', key: 'KeyL', down: () => weapons.snatch() },
+  { id: 'keyGrab', name: '鍵盤：抓／丟', key: 'KeyL', down: () => weapons.snatch(), up: () => weapons.loose() },
   ...weapons.list.map(({ name }, i) => ({ id: `weapon${i + 1}`, name: `換成${name}`, key: `Digit${i + 1}`, down: () => weapons.select(i) })),
   { id: 'music', name: '音樂開關', key: 'KeyN', down: () => { save('noMusic', noMusic = !noMusic); applyMute(); if (hint.classList.contains('off')) showHint(3); } },
   { id: 'mute', name: '靜音', key: 'KeyM', down: () => { save('muted', muted = !muted); applyMute(); if (hint.classList.contains('off')) showHint(3); } },
@@ -523,7 +524,7 @@ function showWeapon() {                                       // 換武器時用
   if (shown === weapons.current) return;
   shown = weapons.current;
   slots.forEach((slot, i) => slot.classList.toggle('on', i === shown));
-  if (started) showTip(usage(), 3);           // 還在開始畫面時先不出現，見 play()
+  if (started && !paper.on) showTip(usage(), 3);           // 還在開始畫面時先不出現，見 play()
 }
 
 // ---- 準星 ----
@@ -599,9 +600,10 @@ function play() {
   failed = null; clearTimeout(waiting);
   if (playing) return;
   document.body.classList.add('playing');
-  showHint(told === hands ? 4 : 12);
-  if (told !== hands) showTip(usage(), 6);
-  told = hands;
+  const lesson = goal === 'paper' ? `${hands} paper` : hands;  // 紙屑大戰的操作不一樣，要另外說明一次
+  showHint(told === lesson ? 4 : 12);
+  if (told !== lesson) showTip(usage(), 6);
+  told = lesson;
   if (goal === 'rush') rush.arm(hands); else rush.cancel();
   if (goal === 'paper') paper.arm(hands); else paper.cancel();
   playing = started = true;
@@ -636,7 +638,7 @@ function slam() {                                             // 自動攻擊時
   if (weapons.dive?.phase === 'rest') return;                 // 剛砸在地上，站不起來：這次不算
   arsenal.slam = true;
   if (!leap && air > TUNE.late && fall < -1) { leap = true; walker.disableSnapToGround(); }   // 從桌邊走出去的，也算在空中
-  if (!leap) jumpAsk = TUNE.early;
+  if (!leap || paper.on) jumpAsk = TUNE.early;
 }
 function press(code, again = false) {
   const a = actionOf(code);
@@ -836,7 +838,7 @@ function update(dt) {
   if (was < 0 && (walker.computedGrounded() || m.y > was * dt * 0.1)) {   // 落地。卡在兩件東西中間掉不下去也算
     if (leap && !dive) { gadget('touchdown'); effects.play({ type: 'slam', pos: { x: p.x, y: p.y + m.y + 0.11, z: p.z }, reach: 0.5, strength: 0.15 }); sink = 0.06; sinkV = 0; }
     if (leap) walker.enableSnapToGround(0.3);
-    if (arsenal.slam && !dive) jumpAsk = TUNE.early; else arsenal.slam = false;   // 落地前一刻才按的：再跳一次
+    if (arsenal.slam && !dive && (!paper.on || jumpAsk > 0)) jumpAsk = TUNE.early; else arsenal.slam = false;   // 落地前一刻才按的：再跳一次。紙屑大戰丟完還在空中，早一點按的不算
     fall = air = 0; leap = false;
   } else if (was < -1 && air > TUNE.late && !dive && people.stomp({ x: p.x + m.x, y: p.y + m.y, z: p.z + m.z })) { hop(TUNE.bounce); trauma += 0.25; }   // 踩到人頭上
   const asked = Math.hypot(vel.x, vel.z) * dt, got = Math.hypot(m.x, m.z);
@@ -854,7 +856,7 @@ function update(dt) {
   world.timestep = dt;
   world.step(breaking.eventQueue);
   breaking.step(dt);
-  paper.step(dt, { under, air: leap || air > TUNE.late, walking: arsenal.moving, vel });   // 同事要去哪、要不要丟：排在他們動之前
+  paper.step(dt, { under, air: leap || air > TUNE.late, walking: arsenal.moving });   // 同事要去哪、要不要丟：排在他們動之前
   people.step(dt, player, weapons.fighting);                                   // 會刪剛體，一定要排在 breaking.step 後面
   chaos.step(dt, player);
   if (!paper.on) cleanup.step(dt, player);                     // 會放回和拿掉東西，也要排在 breaking.step 後面
