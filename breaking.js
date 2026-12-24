@@ -271,8 +271,8 @@ function embody(rec) {                                         // 照原稿做�
   rec.hp = rec.full; rec.wounds = 0; rec.owner = rec.doom = null; rec.broken = false;
   rec.body.userData = rec;
 }
-function add({ mesh, parts, hull = parts, mass, anchored = false, opacity = 1, kind = 'wood', fx = [], locked = false, exit = false }) {
-  const rec = { mesh, body: null, mass, anchored, locked, exit, awake: false, home: mesh.position.clone(), kind: KIND[kind] ? kind : 'wood', fx, hp: 0, full: 0, broken: false,
+function add({ mesh, parts, hull = parts, mass, anchored = false, opacity = 1, kind = 'wood', fx = [], locked = false }) {
+  const rec = { mesh, body: null, mass, anchored, locked, awake: false, home: mesh.position.clone(), kind: KIND[kind] ? kind : 'wood', fx, hp: 0, full: 0, broken: false,
     away: false, fresh: false,                                 // away：好好的，只是先收起來（這時 broken 也是 true）｜fresh：剛換新的，還沒壞過
     first: { geometry: mesh.geometry, turn: mesh.quaternion.clone(), parts, hull, anchored, box: { mid: vec(), half: vec() } },
     clear: opacity < 1, parts: null, density: mass / hull.reduce((v, p) => v + p[3] * p[4] * p[5], 0),
@@ -647,6 +647,16 @@ function strayed(rec) {                                        // 離原位多�
   if (rec.first.anchored && rec.anchored) return [0, 0];
   return [rec.home.distanceTo(rec.mesh.position), rec.first.turn.angleTo(rec.mesh.quaternion)];
 }
+function shift(rec, x, z, turn = 0) {                         // 開打前挪家具：搬到 (x, z)、轉 turn，桌上的東西跟著走。要在 hold() 之前
+  const { mid, half } = rec.box, { x: x0, z: z0 } = rec.home, spin = new THREE.Quaternion().setFromAxisAngle(vec(0, 1, 0), turn);
+  const load = props.filter(o => o !== rec && !o.anchored && o.box.mid.y - o.box.half.y > mid.y + half.y - 0.05 && Math.abs(o.box.mid.x - mid.x) < half.x && Math.abs(o.box.mid.z - mid.z) < half.z);
+  for (const o of [rec, ...load]) {
+    const to = vec(o.home.x - x0, 0, o.home.z - z0).applyQuaternion(spin);
+    o.home.set(x + to.x, o.home.y, z + to.z); o.mesh.position.copy(o.home); o.mesh.quaternion.premultiply(spin);
+    o.body.setTranslation(o.home, false); o.body.setRotation(o.mesh.quaternion, false);
+    bounds(o);
+  }
+}
 // 紙屑大戰：桌子、櫃子要當掩護，不會壞也不會被推走。輕的照樣推得動、會掉下桌。
 // 另外補上看不見的擋板，只擋紙屑：桌子底下補滿（不然滾進去撿不到），玻璃和鎖住的門加高到跟牆一樣（畫面上只有 1.3 公尺，牆的碰撞是 6 公尺）。門的還要擋人，不然對著它跳就翻過去了
 function hold() {
@@ -655,7 +665,7 @@ function hold() {
   for (const rec of props) {
     const { box, home, mid, ext } = rec;
     if (!rec.anchored && rec.mass > HEAVY) { rec.body.setBodyType(RAPIER.RigidBodyType.Fixed, false); rec.body.sleep(); }   // 不要動 anchored：收拾和地圖會以為它是牆上的東西
-    if (rec.exit || rec.locked || rec.anchored && rec.clear) { const top = mid.y + ext.y; board(rec, mid.x, top, mid.z, ext.x * 2, TALL - home.y - top, ext.z * 2, rec.exit || rec.locked ? 8 | 4 | 16 : 8); }
+    if (rec.locked || rec.anchored && rec.clear) { const top = mid.y + ext.y; board(rec, mid.x, top, mid.z, ext.x * 2, TALL - home.y - top, ext.z * 2, rec.locked ? 8 | 4 | 16 : 8); }
     else if (rec.mass > HEAVY && box.mid.y - box.half.y < 0.3) {
       for (const { c, s } of rec.parts) { const gap = home.y + c[1] - s[1] / 2; if (gap > 0.05 && s[0] > 0.3 && s[2] > 0.3) board(rec, c[0], -home.y, c[2], s[0], gap, s[2]); }
     }
@@ -723,7 +733,7 @@ function step(dt) {
 }
 
 return {
-  props, add, strike, rattle, step, eventQueue, restore, stash, remove, strayed, litter, apart, hold,
+  props, add, strike, rattle, step, eventQueue, restore, stash, remove, strayed, litter, apart, shift, hold,
   heavy: rec => rec.mass > HEAVY,
   smash(rec) { hurt(rec, 99, rec.box.mid, { x: 0, y: -1, z: 0 }, 0.6, 0.5); },   // 直接打爛
   // 還在原位的家具、玻璃和門會擋人；被打亂的和碎片不會（人卡住時用）。查詢途中剛體是鎖住的，位置要從 mesh 拿

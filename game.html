@@ -544,7 +544,7 @@ const cueText = text => {
   byId('cue').textContent = text;
   byId('ways').textContent = phone ? guide().map(([key, text, extra = '']) => `${key}＝${text}${extra}`).join('　') : pilot ? `靠近就會自己${goal === 'paper' ? '丟' : '打'}，你只管走路和跳。按 Enter 或直接走也能${started ? '繼續' : '開始'}` : keysAim ? '用滑鼠玩：點一下畫面' : goal === 'paper' ? `沒有滑鼠也能玩：按 Enter（${keyName(binds.keyAttack)} 丟紙屑）` : `沒有滑鼠也能玩：按 Enter（${keyName(binds.keyAttack)} 攻擊　${keyName(binds.keyCharge)} 蓄力　${keyName(binds.keyGrab)} 抓）`;
 };
-// 要換一間新辦公室才公平：砸過了才切到衝分或紙屑大戰、打到一半換操作方式。紙屑大戰的辦公室鎖了門、東西打不壞，切到別的玩法也要換
+// 要換一間新辦公室才公平：砸過了才切到衝分或紙屑大戰、打到一半換操作方式。紙屑大戰的辦公室東西打不壞，切到別的玩法也要換
 const stale = () => { const game = { rush, paper }[goal]; return acted && !!game && !(game.on && game.hands === hands) || goal !== 'paper' && paper.used; };
 const cueNow = () => cueText((keysAim && !pilot ? '按 Enter ' : '點一下') + (stale() ? '換一間新辦公室，開始新的一局' : !started ? '開始' : rush.on && goal === 'vent' ? '繼續砸，這局不計分' : '繼續'));
 function enter(byKeys) {                                      // 在選單按了開始或繼續
@@ -808,7 +808,7 @@ const gates = breaking.props.filter(p => p.locked).map(shut => {
 const slip = new THREE.Vector3();
 function slide({ x, z }) {                                    // 算出 slip：要往旁邊滑多快
   slip.set(0, 0, 0);
-  if (paper.on || leap || air > TUNE.late) return;
+  if (leap || air > TUNE.late) return;
   for (const { shut, open, aside, reach } of gates) {
     const dx = open.x - x, dz = open.z - z, side = dx * aside.x + dz * aside.z, ahead = dz * aside.x - dx * aside.z, into = want.z * aside.x - want.x * aside.z, fast = want.length();
     if (people.isDoor(shut) && side > 0 && side < reach && Math.abs(ahead) < 0.6 && into * ahead > 0 && Math.abs(into) > fast * 0.9) slip.copy(aside).multiplyScalar(Math.min(fast, side * 8));   // 越靠近越慢，不會滑過頭

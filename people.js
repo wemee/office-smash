@@ -1316,7 +1316,7 @@ function stepDoors(dt, fighting) {
   for (const d of doors) {
     if (!d.rec.anchored || d.rec.broken || d.rec.locked) continue;   // 被打過的門就歸 breaking.js 管，鎖住的不開
     const { home, mesh } = d.rec;
-    let near = !!war;                                         // 紙屑大戰：裡面的門一直開著，不然紙屑過不去
+    let near = !!war;                                         // 紙屑大戰：門一直開著，不然紙屑過不去
     for (const p of people) if (!p.rag && (p.state === 'go' || p.state === 'run' || p.state === 'haul' || p.state === 'stick') && Math.hypot(p.x - home.x, p.z - home.z) < 0.95) near = true;
     if ((d.open > 0.01 || !fighting) && Math.hypot(px - home.x, pz - home.z) < TUNE.door) near = true;   // 主角走近也會開。正在揮或蓄力時不開，才打得爛；已經開著的不用關
     if (!near && d.open < 0.001) continue;
@@ -1387,7 +1387,7 @@ people.forEach((p, i) => {
 });
 draw(); drawStars(0); stepBalls(0);
 
-// ---- 紙屑大戰：戰場是整個主辦公室。每間辦公室只叫一次；離開這個玩法會換一間新的，所以不用寫還原 ----
+// ---- 紙屑大戰：戰場是整層樓，門都開著（大門右扇平常就鎖著，照舊）。每間辦公室只叫一次；離開這個玩法會換一間新的，所以不用寫還原 ----
 // rules 是 paper.js 給的：style 同事丟得多準（見 CASUAL）、tall 主角現在多高、hit(b, 誰) 打中人（主角是 null）、missed(b, 是不是被家具擋住)。hit 還會收到飛的方向
 function place(p, x, z) {                                     // 直接放到那裡
   if (p.rag) dropRagdoll(p);
@@ -1400,10 +1400,8 @@ function place(p, x, z) {                                     // 直接放到那
 function enclose(rules, { x, z }) {                           // (x, z)：主角在哪
   war = rules; px = x; pz = z;
   makeBalls(WAD.count, WAD.radius);
-  for (const { rec, q } of doors.map(d => (d.rec.exit && (d.open = 0), d))) {
-    if (rec.exit) { rec.mesh.position.copy(rec.home); rec.mesh.quaternion.copy(q); rec.locked = true; }   // 門可能剛好開著：先放回門框再鎖，不然永遠停在開著的位置
-    else if (!rec.locked) for (let i = 0; i < rec.body.numColliders(); i++) rec.body.collider(i).setEnabled(false);   // 裡面的門一直開著，看不見的門板不要擋到紙屑和倒地的人
-  }
+  for (const { rec } of doors) if (!rec.locked) for (let i = 0; i < rec.body.numColliders(); i++) rec.body.collider(i).setEnabled(false);   // 門一直開著，看不見的門板不要擋到紙屑和倒地的人
+  for (const s of desks) if (s.chair) { s.x = s.chair.home.x; s.z = s.chair.home.z; }   // 有幾張椅子被 paper.js 挪走了
   refresh();
   const zone = new Uint8Array(N), was = inside.slice(), near = (x, z) => { const i = nearFree(x, z); return i >= 0 && !!zone[i]; };
   flood(nearFree(x, z), map, N, i => { zone[i] = 1; });       // 從主角腳下走得到的地方。隔屏和玻璃底下不算
@@ -1415,7 +1413,7 @@ function enclose(rules, { x, z }) {                           // (x, z)：主角
   }
   refresh();
   for (const p of people) if (p.seat && !desks.includes(p.seat)) { p.seat.owner = null; p.seat = null; }
-  for (const p of outside) {                                  // 在另一間、走道上的人搬進來，離主角遠一點
+  for (const p of outside) {                                  // 站在走不到的地方的人搬出來，離主角遠一點
     let c = cellAt(LOBBY[0], LOBBY[1]);
     for (let n = 0; n < 80; n++) { c = open[Math.random() * openCount | 0]; if (Math.hypot(cellX(c) - x, cellZ(c) - z) > 4 && !taken(cellX(c), cellZ(c), p)) break; }
     place(p, cellX(c), cellZ(c));
