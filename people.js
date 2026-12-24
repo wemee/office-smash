@@ -1014,7 +1014,10 @@ function spread(dt) {                                         // 站著的人互
       shove(p, ax * k, az * k);
       if (!war && p.state !== 'stumble' && p.state !== 'getup' && Math.hypot(pvx, pvz) > 0.8) { p.push.set(ax, 0, az).setLength(2.4); p.fear += 0.12; setState(p, 'stumble', 0.5); if (Math.random() < 0.4) yell(p, 'scared', 0.35, 0.5); }
     }
-    if (p.hop > 0) { p.hop -= dt; shove(p, p.push.x * dt, p.push.z * dt); }
+    if (p.hop > 0) {
+      const x = p.x + p.push.x * dt, z = p.z + p.push.z * dt;
+      if (map[cellAt(x, z)] >= FURNITURE && map[cellAt(p.x, p.z)] < FURNITURE) p.hop = 0; else { p.hop -= dt; shove(p, p.push.x * dt, p.push.z * dt); }   // 旁邊是桌子就不閃進去
+    }
     if (p.state === 'stumble') { const k = dt * Math.max(0, 1 - p.t / 0.5); shove(p, p.push.x * k, p.push.z * k); }
   }
 }

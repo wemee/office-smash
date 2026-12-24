@@ -274,9 +274,9 @@ function go(p, m, at, speed, shun) {
   p.low = false; p.shun = shun;
   people.send(p, at.x, at.z, 0, 'aim', speed);                // act 都用 aim：到了會面向主角
 }
-function decide(p, m, what) { m.plan = what; m.until = 0; m.fresh = true; p.panic = what === 'flee'; }   // fresh：還沒出發
+function decide(p, m, what) { m.plan = what; m.until = m.hot = 0; m.fresh = true; p.panic = what === 'flee'; }   // fresh：還沒出發
 function spring(p, m) {                                       // 埋伏的跳出來：先喊一聲，主角才有時間反應，然後連丟兩顆
-  m.role = 'front'; decide(p, m, 'fight'); m.fresh = false; m.until = clock + 3; m.hot = 2; m.hold = clock + TUNE.warn; m.shots = m.blocked = 0; m.cover = p.low = false;
+  m.role = 'front'; decide(p, m, 'fight'); m.fresh = false; m.until = clock + 3; m.hot = 2; m.hold = clock + TUNE.warn; m.shots = m.blocked = m.bad = 0; m.cover = p.low = false; m.close = true;   // bad 歸零、close：當場丟，貼得很近也丟，不要喊完就走開
   p.hush = 0; people.yell(p, 'angry', 0.8, 1, pick(['嚇到了吧！', '等你很久了！', '就是現在！', '驚喜！']));
 }
 function able(p, m) {                                         // 站在這裡丟得到嗎。桌子櫃子擋不擋不管，那是掩護；牆和玻璃才算
