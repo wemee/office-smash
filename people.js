@@ -325,7 +325,7 @@ function search(p, gx, gz, limit) {                           // A*，會繞開�
     p.path.push(cellX(queue[b]), cellZ(queue[b]));
     a = b;
   }
-  if (map[cellAt(gx, gz)] < FURNITURE) p.path.push(gx, gz);
+  if (map[cellAt(gx, gz)] < FURNITURE && !(war && pocket[cellAt(gx, gz)])) p.path.push(gx, gz);   // 紙屑大戰：目標在走不進去的小空隙裡（主角躲在桌縫），走到旁邊就算到了，不然會在縫口來回走
   return true;
 }
 

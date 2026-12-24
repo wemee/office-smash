@@ -20,12 +20,13 @@ const TUNE = {
   calm: 2, next: 1.6,                              // 每波開始大家停幾秒不丟、過關後隔幾秒開始下一波
   anger: 0.9,                                      // 旁邊的人被丟中生氣加入，每多一個，大家出手的間隔就乘這個
   range: [3, 6], loose: 1.5, lose: 7,              // 同事站在離主角多遠的地方丟、找不到位置時最近可以多近、主角跑多遠就換位置
-  sight: 10, forget: 1.6, sniff: 7,                // 同事看得多遠、幾秒沒人看到主角就要重新找、找幾秒還找不到就知道大概在哪
-  pounce: 4.2, warn: 0.5, patience: [8, 13],       // 埋伏：主角多近就跳出來、喊完幾秒才丟、最多等幾秒
+  sight: 10, near: 1.6, forget: 1.6,               // 同事看得多遠、多近的話桌子椅子就擋不住、幾秒沒人看到主角就要重新找
+  spot: 0.6, sniff: [7, 2.5, 4],                   // 主角在大家眼前蹲下，沒離開這麼遠就不算躲掉｜找幾秒還找不到就聽到動靜、之後每幾秒再聽到一次（越來越準）、第幾次一定找到
+  pounce: 4.2, warn: 0.5, patience: [8, 13],       // 埋伏：主角多近就跳出來、喊完幾秒才丟、最多等幾秒（之後從背後摸過來）
   scare: 0.75, breath: [2.5, 4.5],                 // 只剩一下就倒的人，多少機率逃跑（一波一次）、躲起來喘幾秒
   cut: 1,                                          // 包抄的人往主角幾秒後的位置攔
   love: 5,                                         // 找位置時多喜歡有桌子擋的（走遠幾公尺也願意）
-  lull: 5,                                         // 幾秒沒人丟得到主角，埋伏的就自己出來
+  lull: 5,                                         // 幾秒沒人丟得到主角，埋伏的就不等了
   shots: 2, blocked: 4,                            // 同一個位置丟幾顆、連續被家具擋住幾顆，就換位置
   hiding: 1.75,                                    // 主角蹲著時，大家出手的間隔乘幾倍。乘 1 的話被圍攻時躲著跟一直走差不多，掩護等於沒用
   stuck: 15,                                       // 幾秒站不到丟得到的位置，就重新找；再過 5 秒還是不行，直接放到主角附近
@@ -50,7 +51,7 @@ const { grid } = people;
 let state = 'off', hands = 'manual', clock = 0, time = 0, wave = 0, rule = WAVES[0], calm = 0, rest = 0, joined = 0;   // calm：還有幾秒不丟｜rest：過關了，還有幾秒開始下一波｜joined：這一波生氣加入的有幾個
 let hp = 0, ammo = 0, safe = 0, refill = 0, throws = 0, hits = 0, kills = 0, held = false;   // held：這間辦公室已經變成戰場了
 let still = 0, hidden = false, taught = false, under = 0, moving = false, pace = 0, floor = 0;         // under：腳下的地板或桌面多高｜floor：倒地幾秒了
-const me = { x: 0, y: 0, z: 0 }, foes = new Map();            // 參戰的人 → { need 還要中幾次, shots 這裡丟了幾顆, blocked 連續被擋幾顆, out 幾秒沒站在丟得到的位置, bad, next 什麼時候再想, close 就在旁邊也丟, x z vx vz 走多快, moved 為了 stuck 換過位置了, role plan 見「同事的腦袋」, fresh 還沒出發, until 這個位置待到什麼時候, hold 幾秒前不能丟, hot 還有幾顆不用等輪到, cover 有桌子擋, bob 什麼時候換蹲或站, last 上次丟, fled 這一波逃過了, agile 什麼時候可以再閃 }
+const me = { x: 0, y: 0, z: 0 }, foes = new Map();            // 參戰的人 → { need 還要中幾次, shots 這裡丟了幾顆, blocked 連續被擋幾顆, out 幾秒沒站在丟得到的位置, bad, next 什麼時候再想, close 就在旁邊也丟, x z vx vz 走多快, moved 為了 stuck 換過位置了, role plan 見「同事的腦袋」, fresh 還沒出發, until 這個位置待到什麼時候, hold 幾秒前不能丟, hot 還有幾顆不用等輪到, cover 有桌子擋, bob 什麼時候換蹲或站, last 上次丟, fled 這一波逃過了, stalk 埋伏的正從背後摸過來, agile 什麼時候可以再閃 }
 const covers = [], copiers = [];
 const standing = p => !p.ko, alive = () => { let n = 0; for (const p of foes.keys()) if (standing(p)) n++; return n; };
 const DAZED = { getup: true, shake: true, stumble: true, held: true };   // 這些狀態做完會自己變成 idle，這時派他走路會壞掉
@@ -95,14 +96,14 @@ function start() {                                            // 下一波：先
   for (const p of last) if (!team.includes(p)) { p.foe = p.low = p.panic = false; people.release(p); }
   foes.clear();
   team.forEach((p, i) => enlist(p, i >= team.length - rule.lurk ? 'lurk' : i >= team.length - rule.lurk - rule.flank ? 'flank' : 'front'));   // 近的當前鋒，遠的埋伏
-  news.x = me.x; news.z = me.z; news.at = clock; lull = 0;
+  news.x = me.x; news.z = me.z; news.at = clock; news.heard = lull = 0;
   front(0);
   shout(`第 ${wave} 波`);
 }
 function enlist(p, role = 'front') {
   p.foe = true; p.low = p.panic = false; p.shun = 1; p.nerve = 0;                                  // nerve 0：主角走到面前也不跑
   foes.set(p, { need: rule.need, shots: 0, blocked: 0, out: 0, bad: 0, next: clock + rand(0, 0.4), close: false, moved: false, x: p.x, z: p.z, vx: 0, vz: 0,
-    role, plan: role === 'lurk' ? 'lurk' : 'fight', fresh: true, until: 0, hold: 0, hot: 0, cover: false, bob: 0, last: 0, fled: false, sniff: 0, agile: 0, x0: p.x, z0: p.z });
+    role, plan: role === 'lurk' ? 'lurk' : 'fight', fresh: true, until: 0, hold: 0, hot: 0, cover: false, bob: 0, last: 0, fled: false, stalk: false, agile: 0, x0: p.x, z0: p.z });
 }
 function clear() {                                            // 全部倒地：過關。同一格主角也倒了，算過關
   people.rise();
@@ -157,9 +158,9 @@ function collapse() {                                         // 面向丟的人
 // ---- 主角丟（weapons.js 叫的） ----
 const from = new THREE.Vector3(), aimed = new THREE.Vector3(), body = new THREE.Vector3(), eye = new THREE.Vector3();
 let high = false;                                             // 跳起來或站在桌上：丟得更遠、更平
-function plan(p, at) {                                        // 算出手的位置 from、要飛到哪裡 aimed（跟 from 的距離），回傳飛幾秒。p：丟誰，沒有就丟向 at
+function plan(p, at, head) {                                  // 算出手的位置 from、要飛到哪裡 aimed（跟 from 的距離），回傳飛幾秒。p：丟誰，沒有就丟向 at。head：瞄頭，不然瞄身體
   const speed = TUNE.speed * (high ? TUNE.boost : 1);
-  if (p) aimed.set(p.x, p.at[0].y + 0.1, p.z); else aimed.copy(at);
+  if (p) aimed.set(p.x, head ? p.at[1].y + 0.05 : p.at[0].y + 0.1, p.z); else aimed.copy(at);
   const dx = aimed.x - me.x, dz = aimed.z - me.z, d = Math.hypot(dx, dz) || 1;
   from.set(me.x + dx / d * 0.3, me.y + 1.35, me.z + dz / d * 0.3);
   people.indoors(me, from);
@@ -167,13 +168,17 @@ function plan(p, at) {                                        // 算出手的位
   aimed.sub(from);
   return Math.max(0.05, Math.hypot(aimed.x, aimed.z) / speed);
 }
+function lane(p) {                                            // 丟得到這個人嗎，回傳飛幾秒，丟不到是 0。身體被桌子擋住就瞄頭；蹲著的不瞄頭，要等他站起來
+  for (const head of p.low ? [false] : [false, true]) { const time = plan(p, null, head); if (people.thrown(from, aimed.x, aimed.y, aimed.z, time)) return time; }
+  return 0;
+}
 const api = {
   reach: () => (high ? TUNE.reach.high : TUNE.reach[hands]),
   get ammo() { return ammo; },
   get hiding() { return hidden; },                            // 蹲著：自動攻擊先不丟
   get live() { return state === 'ready' || state === 'run'; },
   stand() { still = 0; hidden = false; },                     // 玩家自己按了丟
-  target(p) { if (rest > 0 || !foes.has(p) || p.rag || p.ko) return false; const time = plan(p); return people.thrown(from, aimed.x, aimed.y, aimed.z, time); },   // 這一波還站著、而且丟得到
+  target(p) { return !(rest > 0 || !foes.has(p) || p.rag || p.ko) && lane(p) > 0; },   // 這一波還站著、而且丟得到
   fling(p, at, only) {                                        // only：穿過沒參戰的人。沒有紙屑就回傳 false
     if (!ammo) { bang(pocket); return false; }
     if (p) at = null;
@@ -182,7 +187,7 @@ const api = {
       const dx = at.x - me.x, dz = at.z - me.z, d = Math.hypot(dx, dz) || 1, k = Math.min(1, api.reach() / d);
       at = body.set(me.x + dx * k, at.y, me.z + dz * k);
     }
-    const time = plan(p, at), b = people.launch(from, aimed.x, aimed.y, aimed.z, time);
+    const time = p && lane(p) || plan(p, at), b = people.launch(from, aimed.x, aimed.y, aimed.z, time);
     if (!b) return false;
     b.only = only; ammo--; throws++;
     for (const [q, m] of foes) if (!q.ko && !q.rag && !q.windup && time > 0.2 && people.busy(q) && clock > m.agile && Math.random() < rule.dodge && Math.abs(aimed.x * (q.z - from.z) - aimed.z * (q.x - from.x)) < 0.5 * Math.hypot(aimed.x, aimed.z) && (q === p || !p && aimed.x * (q.x - from.x) + aimed.z * (q.z - from.z) > 0)) {   // 飛過來的那個人可能會閃
@@ -217,13 +222,21 @@ const far = (x, z) => Math.hypot(x - me.x, z - me.z);
 const PLACES = [['分析一', 0.1, -5, 1.9, -2.5], ['分析二', 3.7, -5, 7, 0], ['分析三', 7, -4.8, 11.2, 0], ['廁所', 8.4, 6.2, 10.9, 8.2], ['單人會議室', 6.6, 8.2, 8.4, 10.3], ['茶水間', 2.3, 9.7, 6.6, 13.5],
   ['行政區', 6.6, 0, 8.6, 5.1], ['玄關', 1.9, -5, 3.7, -0.5], ['PM 區', -6.1, -4.8, 0.4, 2.1], ['總監那邊', -2.4, 2.1, 0.5, 3.7], ['董事長那邊', -6.1, 2.1, -2.4, 3.7], ['事務機那邊', 1.9, -0.5, 3.7, 2], ['零食區', 3.7, 0, 6.6, 2], ['工程師區', 0.5, 2, 6.6, 9.7]];   // 前五間是房間，躲人優先挑這些
 const ROOMS = 5, placeOf = (x, z) => PLACES.findIndex(([, x0, z0, x1, z1]) => x >= x0 && x <= x1 && z >= z0 && z <= z1);
-const news = { x: 0, z: 0, at: 0, asked: false };              // 大家最後一次看到主角：在哪、什麼時候。asked：已經有人喊「人呢」了
+const news = { x: 0, z: 0, at: 0, asked: false, heard: 0 };    // 大家最後一次看到主角：在哪、什麼時候。asked：已經有人喊「人呢」了｜heard：找不到的時候聽到幾次動靜了
 const aware = () => clock - news.at < TUNE.forget;
 let lull = 0;                                                 // 幾秒沒有人丟得到主角了
-function sees(p) { return far(p.x, p.z) < TUNE.sight && people.sightline(eye.set(p.x, 1.35, p.z), body.set(me.x, under + (hidden ? 0.55 : 1.2), me.z)); }
+function sees(p) { const d = far(p.x, p.z); return d < TUNE.sight && people.sightline(eye.set(p.x, 1.35, p.z), body.set(me.x, under + (hidden ? 0.55 : 1.2), me.z), d < TUNE.near ? solid : undefined); }
 function report(p) {                                          // 看到主角了
   if (!aware()) { const at = placeOf(me.x, me.z); people.yell(p, 'angry', 0.7, 1, at < 0 ? '找到了！' : `他在${/^[A-Z]/.test(PLACES[at][0]) ? ' ' : ''}${PLACES[at][0]}！`); for (const m of foes.values()) m.next = Math.min(m.next, clock + rand(0.1, 0.5)); }
-  news.x = me.x; news.z = me.z; news.at = clock; news.asked = false;
+  news.x = me.x; news.z = me.z; news.at = clock; news.asked = false; news.heard = 0;
+}
+function listen() {                                           // 大家都看不到主角的時候：找得越久，聽到的動靜越準，最後一定找得到，不然這一波打不完
+  const [first, every, most] = TUNE.sniff, miss = 1.5 * (1 - news.heard / most);
+  if (clock - news.at < first + every * news.heard) return;
+  const on = [...foes].filter(([p]) => !p.ko && !p.rag);
+  if (++news.heard > most && on.length) return report(on.reduce((a, b) => (far(b[0].x, b[0].z) < far(a[0].x, a[0].z) ? b : a))[0]);
+  news.x = me.x + rand(-miss, miss); news.z = me.z + rand(-miss, miss);
+  for (const [, m] of on) if (m.plan === 'seek') m.fresh = true;
 }
 function sample(n, near, most, rate, at = news) {             // 抽 n 個空地，回傳 rate(x, z, 離 at 多遠) 最低的。at 平常是大家以為主角在的地方。Infinity 是不能去
   const cells = people.open();
@@ -274,9 +287,10 @@ function go(p, m, at, speed, shun) {
   p.low = false; p.shun = shun;
   people.send(p, at.x, at.z, 0, 'aim', speed);                // act 都用 aim：到了會面向主角
 }
-function decide(p, m, what) { m.plan = what; m.until = m.hot = 0; m.fresh = true; p.panic = what === 'flee'; }   // fresh：還沒出發
+function decide(p, m, what) { m.plan = what; m.until = m.hot = 0; m.stalk = false; m.fresh = true; p.panic = what === 'flee'; }   // fresh：還沒出發
 function spring(p, m) {                                       // 埋伏的跳出來：先喊一聲，主角才有時間反應，然後連丟兩顆
   m.role = 'front'; decide(p, m, 'fight'); m.fresh = false; m.until = clock + 3; m.hot = 2; m.hold = clock + TUNE.warn; m.shots = m.blocked = m.bad = 0; m.cover = p.low = false; m.close = true;   // bad 歸零、close：當場丟，貼得很近也丟，不要喊完就走開
+  if (p.state !== 'toil') people.send(p, p.x, p.z, 0, 'aim', rule.walk);   // 還在走：就地停下來
   p.hush = 0; people.yell(p, 'angry', 0.8, 1, pick(['嚇到了吧！', '等你很久了！', '就是現在！', '驚喜！']));
 }
 function able(p, m) {                                         // 站在這裡丟得到嗎。桌子櫃子擋不擋不管，那是掩護；牆和玻璃才算
@@ -297,20 +311,21 @@ const DO = {                                                  // 每種 plan 怎
   seek(p, m, there, idle) {                                   // 去最後看到主角的地方，附近每個角落都看一下
     if (aware()) return decide(p, m, 'fight');
     if (!news.asked && clock - news.at > TUNE.forget + 0.6 && far(p.x, p.z) < 7) { news.asked = true; people.say(p, 'chat', pick(['人呢？', '跑去哪了？', '剛剛還在這啊。'])); }
-    if (clock - news.at > TUNE.sniff && clock > m.sniff) { m.sniff = clock + 3; news.x = me.x + rand(-1.5, 1.5); news.z = me.z + rand(-1.5, 1.5); m.fresh = true; }   // 找太久了：聽到動靜，知道大概在哪
     if (there && !m.until) m.until = clock + rand(0.3, 0.8);
     if (!m.fresh && !idle && !(there && clock > m.until)) return;
     const at = sample(40, 0, m.fresh ? 2.5 : 4.5, (x, z, d, low) => (crowded(p, x, z, 1) ? Infinity : Math.hypot(x - p.x, z - p.z) * 0.5 + rand(0, 3)));
     m.fresh = false;
     go(p, m, at ?? news, rule.walk, 1);
   },
-  lurk(p, m, there, idle) {
-    if (m.fresh || idle) { const at = den(p, 3.5, 11); m.fresh = false; if (!at) return charge(p, m); return go(p, m, at, rule.walk * 1.15, 3.4); }
+  lurk(p, m, there, idle) {                                   // 先躲著等；等太久就從背後摸過來（stalk）。看得到主角就跳出來
+    const near = there && m.stalk ? TUNE.lose : TUNE.pounce;
+    if ((there || m.stalk) && far(p.x, p.z) < near && shown(p.x, p.z) && people.sightline(eye.set(p.x, 1.4, p.z), body.set(me.x, under + 1.4, me.z), solid)) { report(p); return spring(p, m); }
+    if (m.fresh || idle) { const at = m.stalk ? post(p, m, TUNE.range[0]) : den(p, 3.5, 11); m.fresh = false; if (!at) return charge(p, m); return go(p, m, at, rule.walk * 1.15, 3.4); }
     if (!there) return;
+    if (m.stalk) return charge(p, m);
     p.low = true; m.out = 0;
     if (!m.until) m.until = clock + rand(...TUNE.patience);
-    const d = far(p.x, p.z);
-    if (d < TUNE.pounce && shown(p.x, p.z) && people.sightline(eye.set(p.x, 1.4, p.z), body.set(me.x, under + 1.4, me.z), solid)) { report(p); spring(p, m); } else if (clock > m.until) charge(p, m);
+    if (clock > m.until) stalk(p, m);
   },
   flee(p, m, there, idle) {
     if (m.fresh || idle) { const at = den(p, 5, 14, true); m.fresh = false; if (!at) return charge(p, m); return go(p, m, at, Math.min(3.9, rule.walk * 1.35), 3); }   // 比主角慢一點，追得到
@@ -322,11 +337,12 @@ const DO = {                                                  // 每種 plan 怎
   },
 };
 function charge(p, m) { m.role = 'front'; decide(p, m, 'fight'); }
+function stalk(p, m) { if (!aware()) return charge(p, m); m.role = 'flank'; decide(p, m, 'lurk'); m.stalk = true; }   // 等不到人：從背後摸過去。大家都不知道主角在哪就出來一起找
 function think(p, m, dt) {
   if (p.windup && p.state !== 'toil') p.windup = 0;           // 舉手舉到一半被撞開：不清掉會一直卡在下面那個 return
   if (dt) { m.vx += ((p.x - m.x) / dt - m.vx) * 0.2; m.vz += ((p.z - m.z) / dt - m.vz) * 0.2; m.x = p.x; m.z = p.z; }
   const ok = !p.rag && able(p, m);
-  if (ok) { m.out = m.bad = 0; m.moved = false; } else { m.out += dt; m.bad += dt; }
+  if (ok) { m.out = m.bad = 0; m.moved = false; } else { m.bad += dt; if (aware()) m.out += dt; }   // 還在找人不算卡住
   if (m.out > TUNE.stuck + 5 || m.out > TUNE.stuck && (p.lost || grid.walls[grid.cellAt(p.x, p.z)] === grid.WALL)) return drop(p, m);   // 一定要過得了關
   if (p.rag || DAZED[p.state] || p.windup || clock < m.next) return ok;
   m.next = clock + 0.2;
@@ -352,9 +368,10 @@ function drop(p, m) {                                         // 卡住了：直
 function besiege(dt) {
   const ready = [], left = alive();
   front(dt);
+  if (!aware()) listen(); else if (far(news.x, news.z) < TUNE.spot) news.at = clock;   // 在大家眼前蹲下，還待在那裡：都知道他在哪
   for (const [p, m] of foes) if (!p.ko && think(p, m, dt) && !p.windup) ready.push(p);
   lull = ready.length ? 0 : lull + dt;
-  if (lull > TUNE.lull || left <= 2) for (const [p, m] of foes) if (!p.ko && (m.plan === 'lurk' || m.plan === 'flee' && p.low)) charge(p, m);   // 大家都躲著，或只剩一兩個：自己出來，不要讓主角找半天
+  if (lull > TUNE.lull || left <= 2) for (const [p, m] of foes) if (!p.ko) { if (m.plan === 'lurk' && !m.stalk) stalk(p, m); else if (m.plan === 'flee' && p.low) charge(p, m); }   // 大家都躲著，或只剩一兩個：自己出來，不要讓主角找半天
   people.volley.gap = rule.gap * TUNE.anger ** joined * (hidden ? TUNE.hiding : 1);
   if (calm > 0 || !ready.length) return;
   const hot = ready.find(p => foes.get(p).hot > 0);
